@@ -114,8 +114,8 @@ tr.off td{color:#999}
         <div class="grid">
           <div><label>日期</label><input type="date" id="fDate"></div>
           <div><label>人員</label><select id="fPerson"></select></div>
-          <div><label>工作地點</label><select id="fSite"></select></div>
           <div><label>業主</label><select id="fClient"></select></div>
+          <div><label>工作地點</label><select id="fSite"></select></div>
           <div><label>機具</label><select id="fMachine"></select></div>
           <div><label>工時</label><div class="hours"><span id="fHours">8</span> 小時</div></div>
         </div>
@@ -161,14 +161,14 @@ tr.off td{color:#999}
       </div>
 
       <div class="card">
-        <h2>2. 預設工作地點、業主</h2>
+        <h2>2. 預設業主、工作地點</h2>
         <div class="grid">
-          <div><label>工作地點</label><select id="bSite"></select></div>
           <div><label>業主</label><select id="bClient"></select></div>
+          <div><label>工作地點</label><select id="bSite"></select></div>
         </div>
         <div class="row" style="margin-top:12px">
           <button class="btn sec small" id="bApplyDefaults">套用到下方所有列</button>
-          <span class="muted" style="font-size:13px">新增的列會自動帶入這裡的地點和業主，時間預設為標準班 08:00–17:00（8 小時）</span>
+          <span class="muted" style="font-size:13px">新增的列會自動帶入這裡的業主和地點，時間預設為標準班 08:00–17:00（8 小時）</span>
         </div>
       </div>
 
@@ -326,6 +326,12 @@ function setFormTime(start, end, open) {
   $('#fTimeToggle').textContent = custom ? '恢復 8H' : '修改時間';
   $('#fTimeText').textContent = custom ? '自訂時間：' : '標準班 08:00–17:00';
   updateHours();
+}
+
+/** 這個業主最近一次登記的工地，用來自動帶入 */
+function lastSiteOf(client) {
+  const r = data.records.filter(x => x.client === client && x.site).sort(byTime).pop();
+  return r ? r.site : '';
 }
 
 /** 這個工地最近一次登記的業主，用來自動帶入 */
@@ -635,14 +641,14 @@ function renderBatchRows() {
     $('#bRows').innerHTML = '<div class="muted">還沒有資料，請按「新增一列」、「加入所有人員」或「複製那天的紀錄」。</div>';
     return updateBatchSummary();
   }
-  $('#bRows').innerHTML = '<table class="btable"><thead><tr><th>#</th><th>人員</th><th>機具</th><th>工作地點</th><th>業主</th><th>時間</th><th class="num">工時</th><th>備註</th><th></th></tr></thead><tbody>' +
+  $('#bRows').innerHTML = '<table class="btable"><thead><tr><th>#</th><th>人員</th><th>機具</th><th>業主</th><th>工作地點</th><th>時間</th><th class="num">工時</th><th>備註</th><th></th></tr></thead><tbody>' +
     bRows.map((r, i) => {
       const h = calcHours(r.start, r.end);
       return `<tr data-i="${i}"><td class="muted idx">第 ${i + 1} 列</td>` +
         `<td data-label="人員"><select data-k="person">${formOpts(data.people, r.person, '選人員')}</select></td>` +
         `<td data-label="機具"><select data-k="machine">${formOpts(data.machines, r.machine, '選機具')}</select></td>` +
-        `<td data-label="工作地點"><select data-k="site">${formOpts(data.sites, r.site, '選地點')}</select></td>` +
         `<td data-label="業主"><select data-k="client">${formOpts(data.clients, r.client, '（無）')}</select></td>` +
+        `<td data-label="工作地點"><select data-k="site">${formOpts(data.sites, r.site, '選地點')}</select></td>` +
         `<td class="timecell" data-label="時間">${r.open || !isStd(r)
           ? `<span class="tsel"><select class="t" data-k="start">${timeOpts(r.start)}</select>–<select class="t" data-k="end">${timeOpts(r.end)}</select></span><button class="btn sec small" data-bact="std" data-i="${i}">恢復 8H</button>`
           : `<span class="muted">標準 08:00–17:00</span><button class="btn sec small" data-bact="time" data-i="${i}">修改時間</button>`}</td>` +
@@ -770,6 +776,10 @@ function initBatch() {
     if (!tr || !k) return;
     const r = bRows[+tr.dataset.i];
     r[k] = e.target.value;
+    if (k === 'client' && e.type === 'change') {
+      const st = lastSiteOf(r.client);
+      if (st && !r.site) { r.site = st; tr.querySelector('[data-k=site]').value = st; }
+    }
     if (k === 'site' && e.type === 'change') {
       const c = lastClientOf(r.site);
       if (c && !r.client) { r.client = c; tr.querySelector('[data-k=client]').value = c; }
@@ -791,7 +801,7 @@ function initBatch() {
     if (!site) return toast('請先選擇工作地點');
     bRows.forEach(r => { r.site = site; r.client = client; });
     renderBatchRows();
-    toast('已把工作地點和業主套用到所有列');
+    toast('已把業主和工作地點套用到所有列');
   };
   $('#bSaveBtn').onclick = () => run(saveBatch);
 }
@@ -872,7 +882,9 @@ $('#fTimeToggle').onclick = () => $('#fTimeFields').classList.contains('hidden')
 $('#exportBtn').onclick = exportExcel;
 ['#fStart', '#fEnd'].forEach(s => $(s).addEventListener('change', updateHours));
 $('#fDate').addEventListener('change', renderDayList);
+$('#fClient').addEventListener('change', () => { const s = lastSiteOf($('#fClient').value); if (s && !$('#fSite').value) $('#fSite').value = s; });
 $('#fSite').addEventListener('change', () => { const c = lastClientOf($('#fSite').value); if (c) $('#fClient').value = c; });
+$('#bClient').addEventListener('change', () => { const s = lastSiteOf($('#bClient').value); if (s && !$('#bSite').value) $('#bSite').value = s; });
 $('#bSite').addEventListener('change', () => { const c = lastClientOf($('#bSite').value); if (c) $('#bClient').value = c; });
 ['#qFrom', '#qTo', '#qPerson', '#qClient', '#qSite', '#qMachine'].forEach(s => $(s).addEventListener('change', renderRecords));
 
