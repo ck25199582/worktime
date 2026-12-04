@@ -15,6 +15,7 @@
 body{margin:0;font-family:-apple-system,"PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif;background:var(--bg);color:var(--text);font-size:16px}
 header{background:var(--pri);border-bottom:3px solid var(--acc);color:#fff;height:52px;padding:0 16px;display:flex;align-items:center;gap:8px;position:sticky;top:0;z-index:5}
 header h1{font-size:18px;margin:0;flex:1;display:flex;align-items:center;gap:10px}
+header #homeBtn{display:flex;align-items:center;gap:10px;border:0;padding:0;font:inherit;font-weight:inherit;text-align:left}
 .brand{width:34px;height:34px;border-radius:8px;background:#fff;padding:2px;object-fit:contain}
 .brand.big{width:96px;height:96px;border-radius:20px;display:block;margin:0 auto 12px;box-shadow:0 2px 8px rgba(0,0,0,.12)}
 input:focus,select:focus{outline:none;border-color:var(--acc);box-shadow:0 0 0 3px rgba(78,163,211,.25)}
@@ -109,7 +110,7 @@ tr.off td{color:#999}
 
 <div id="appView" class="hidden">
   <header>
-    <h1><img class="brand" alt="">工時登記系統</h1>
+    <h1><button id="homeBtn" title="回首頁"><img class="brand" alt="">工時登記系統</button></h1>
     <button id="refreshBtn">重新整理</button>
     <button id="logoutBtn">登出</button>
   </header>
@@ -1014,6 +1015,8 @@ document.addEventListener('click', e => {
 $('#loginBtn').onclick = () => run(login);
 $('#loginPw').addEventListener('keydown', e => { if (e.key === 'Enter') run(login); });
 $('#logoutBtn').onclick = logout;
+// 點頁首圖示或標題回首頁（登記工時／單獨登記）
+$('#homeBtn').onclick = () => { setEntryMode('single'); window.scrollTo(0, 0); };
 $('#refreshBtn').onclick = () => run(async () => { data = await api('getAll'); renderAll(); toast('已更新為最新資料'); });
 $('#saveBtn').onclick = () => run(saveRecord);
 $('#cancelEditBtn').onclick = () => { endEdit(); $('#fNote').value = ''; setFormTime(STD.start, STD.end); };
