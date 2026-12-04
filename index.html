@@ -219,6 +219,8 @@ const DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbx7bqLdNWOEu1bo
 
 const TYPES = { people: '人員', clients: '業主', sites: '工作地點', machines: '機具' };
 const FIELD = { people: 'person', clients: 'client', sites: 'site', machines: 'machine' };
+// 只有機具需要備註（記錄租賃廠商，匯出 Excel 時當「車型備註」）
+const NOTE_LABEL = { machines: '車型備註' };
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -464,9 +466,10 @@ function setRange(which) {
 function renderMasters() {
   $('#masterCards').innerHTML = Object.entries(TYPES).map(([type, label]) => {
     const list = data[type];
+    const noteLbl = NOTE_LABEL[type];
     const rows = list.map(x => {
       const used = data.records.filter(r => r[FIELD[type]] === x.name).length;
-      return `<tr class="${x.active ? '' : 'off'}"><td>${esc(x.name)}</td><td>${esc(x.note)}</td>` +
+      return `<tr class="${x.active ? '' : 'off'}"><td>${esc(x.name)}</td>${noteLbl ? `<td>${esc(x.note)}</td>` : ''}` +
         `<td><span class="tag ${x.active ? '' : 'off'}">${x.active ? '使用中' : '已停用'}</span></td><td class="num">${used}</td>` +
         `<td><button class="btn sec small" data-mact="edit" data-type="${type}" data-id="${esc(x.id)}">編輯</button> ` +
         `<button class="btn sec small" data-mact="toggle" data-type="${type}" data-id="${esc(x.id)}">${x.active ? '停用' : '啟用'}</button> ` +
@@ -475,11 +478,11 @@ function renderMasters() {
     return `<div class="card"><h2>${label}（${list.length}）</h2>
       <div class="row">
         <input id="new-${type}-name" placeholder="${label}名稱" style="flex:2;min-width:140px">
-        <input id="new-${type}-note" placeholder="備註（選填）" style="flex:2;min-width:140px">
+        ${noteLbl ? `<input id="new-${type}-note" placeholder="${noteLbl}（選填，例：華盟）" style="flex:2;min-width:140px">` : ''}
         <button class="btn" data-mact="add" data-type="${type}">新增</button>
       </div>
       <div class="scroll" style="margin-top:12px">${list.length
-        ? `<table><thead><tr><th>名稱</th><th>備註</th><th>狀態</th><th class="num">紀錄數</th><th></th></tr></thead><tbody>${rows}</tbody></table>`
+        ? `<table><thead><tr><th>名稱</th>${noteLbl ? `<th>${noteLbl}</th>` : ''}<th>狀態</th><th class="num">紀錄數</th><th></th></tr></thead><tbody>${rows}</tbody></table>`
         : '<div class="muted">尚無資料</div>'}</div></div>`;
   }).join('') + '<p class="muted" style="font-size:13px">停用後不會出現在登記的選單中，但舊紀錄保留。已有紀錄的項目不能刪除，只能停用。改名時，舊紀錄會一起更新。</p>';
 }
@@ -573,14 +576,14 @@ async function masterAction(act, type, id) {
   const cur = data[type].find(x => x.id === id);
   if (act === 'add') {
     const name = $(`#new-${type}-name`).value.trim();
-    const note = $(`#new-${type}-note`).value.trim();
+    const note = NOTE_LABEL[type] ? $(`#new-${type}-note`).value.trim() : '';
     if (!name) return toast(`請輸入${label}名稱`);
     data = await api('addMaster', { type, item: { name, note } });
     toast(`已新增${label}：${name}`);
   } else if (act === 'edit') {
     const name = prompt(`${label}名稱（改名後舊紀錄會一起更新）`, cur.name);
     if (name === null) return;
-    const note = prompt('備註', cur.note);
+    const note = NOTE_LABEL[type] ? prompt(NOTE_LABEL[type], cur.note) : cur.note;
     if (note === null) return;
     if (name.trim() === cur.name && note.trim() === cur.note) return;
     data = await api('updateMaster', { type, item: { ...cur, name: name.trim(), note: note.trim() } });
