@@ -1,0 +1,839 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>工時登記系統</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+:root{--bg:#f3f4f6;--card:#fff;--text:#1f2328;--muted:#6b7280;--line:#e3e5e8;--pri:#1d6f5f;--danger:#c2410c;--warn:#fff7e0}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif;background:var(--bg);color:var(--text);font-size:16px}
+header{background:var(--pri);color:#fff;height:52px;padding:0 16px;display:flex;align-items:center;gap:8px;position:sticky;top:0;z-index:5}
+header h1{font-size:18px;margin:0;flex:1}
+header button{background:transparent;border:1px solid rgba(255,255,255,.6);color:#fff;border-radius:6px;padding:5px 10px;font-size:14px;cursor:pointer}
+nav{display:flex;background:#fff;border-bottom:1px solid var(--line);position:sticky;top:52px;z-index:4}
+nav button{flex:1;padding:12px 4px;border:0;background:none;font-size:15px;color:var(--muted);border-bottom:3px solid transparent;cursor:pointer}
+nav button.on{color:var(--pri);border-bottom-color:var(--pri);font-weight:600}
+main{max-width:1000px;margin:0 auto;padding:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+.card h2{font-size:16px;margin:0 0 12px}
+.card.editing{background:var(--warn);border-color:#e0a100}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+label{display:block;font-size:13px;color:var(--muted);margin-bottom:4px}
+input,select{width:100%;padding:9px 10px;border:1px solid #cfd3d8;border-radius:7px;font-size:16px;background:#fff;color:inherit;font-family:inherit}
+.btn{padding:10px 18px;border-radius:7px;border:1px solid var(--pri);background:var(--pri);color:#fff;font-size:15px;cursor:pointer;font-family:inherit}
+.btn.sec{background:#fff;color:var(--pri)}
+.btn.small{padding:5px 10px;font-size:13px}
+.btn.danger{border-color:var(--danger);background:#fff;color:var(--danger)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.hours{font-size:24px;font-weight:700;color:var(--pri);padding-top:4px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{color:var(--muted);font-weight:600;background:#fafbfc}
+.num{text-align:right}
+.muted{color:var(--muted)}
+.tag{font-size:12px;padding:2px 7px;border-radius:4px;background:#e6f0ed;color:var(--pri)}
+.tag.off{background:#eee;color:#888}
+tr.off td{color:#999}
+#loading{position:fixed;inset:0;background:rgba(255,255,255,.55);display:none;align-items:center;justify-content:center;z-index:50}
+#loading div{background:#222;color:#fff;padding:10px 18px;border-radius:8px}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:8px;display:none;z-index:60;max-width:90%}
+.hidden{display:none!important}
+.chk{display:inline-flex;align-items:center;gap:6px;font-size:15px;color:var(--text);margin:0 14px 6px 0;cursor:pointer}
+.chk input{width:auto;margin:0}
+.btable td{padding:4px}
+.btable select,.btable input{padding:6px 8px}
+.btable select{min-width:120px}
+.btable select.t{min-width:96px}
+.btable input.note{min-width:120px}
+.msgs{margin:8px 0 12px;font-size:14px;line-height:1.6}
+.msgs.err{color:var(--danger)}
+.msgs.warn{background:var(--warn);border:1px solid #f0d58a;border-radius:7px;padding:8px 12px}
+.big{font-size:17px;margin-bottom:4px}
+.seg{display:flex;gap:4px;background:#e4e7eb;border-radius:10px;padding:4px;margin-bottom:16px}
+.seg button{flex:1;border:0;background:transparent;padding:10px;border-radius:8px;font-size:15px;color:var(--muted);cursor:pointer;font-family:inherit}
+.seg button.on{background:#fff;color:var(--pri);font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+@media (max-width:700px){
+  .btable thead{display:none}
+  .btable,.btable tbody{display:block}
+  .btable tr{display:grid;grid-template-columns:1fr 1fr;gap:8px;border:1px solid var(--line);border-radius:8px;padding:10px;margin-bottom:10px;background:#fcfcfd}
+  .btable td{border:0;padding:0;white-space:normal}
+  .btable td[data-label]::before{content:attr(data-label);display:block;font-size:12px;color:var(--muted);margin-bottom:2px}
+  .btable select,.btable input{width:100%;min-width:0}
+  .btable td.idx,.btable td.notecell{grid-column:1/-1}
+  .btable td.hcell{text-align:left;padding-top:4px}
+  .btable td.hcell b{font-size:18px;color:var(--pri)}
+  .btable td.acts{grid-column:1/-1;text-align:right}
+}
+</style>
+</head>
+<body>
+
+<div id="loginView" class="hidden">
+  <main style="max-width:420px;padding-top:60px">
+    <div class="card">
+      <h2 style="font-size:20px">工時登記系統</h2>
+      <div id="urlField" style="margin-bottom:12px">
+        <label>後端網址（Apps Script 網頁應用程式網址）</label>
+        <input id="loginUrl" placeholder="https://script.google.com/macros/s/.../exec">
+      </div>
+      <label>密碼</label>
+      <input id="loginPw" type="password">
+      <button class="btn" style="width:100%;margin-top:16px" id="loginBtn">登入</button>
+    </div>
+  </main>
+</div>
+
+<div id="appView" class="hidden">
+  <header>
+    <h1>工時登記系統</h1>
+    <button id="refreshBtn">重新整理</button>
+    <button id="logoutBtn">登出</button>
+  </header>
+  <nav>
+    <button data-tab="entry" class="on">登記工時</button>
+    <button data-tab="list">紀錄查詢</button>
+    <button data-tab="master">資料管理</button>
+  </nav>
+  <main>
+    <div id="entrySwitch" class="seg">
+      <button data-mode="single" class="on">單獨登記</button>
+      <button data-mode="batch">批次登記</button>
+    </div>
+    <section id="tab-entry">
+      <div class="card" id="entryCard">
+        <h2 id="entryTitle">單獨登記</h2>
+        <div class="grid">
+          <div><label>日期</label><input type="date" id="fDate"></div>
+          <div><label>人員</label><select id="fPerson"></select></div>
+          <div><label>工作地點</label><select id="fSite"></select></div>
+          <div><label>機具</label><select id="fMachine"></select></div>
+          <div><label>開始</label><select id="fStart" class="t"></select></div>
+          <div><label>結束</label><select id="fEnd" class="t"></select></div>
+          <div><label>工時（小時）</label><div class="hours" id="fHours">-</div></div>
+        </div>
+        <div class="muted" style="font-size:13px;margin-top:8px">工時以半小時為單位，自動扣除午休 12:00–13:00（例：08:00–17:00 = 8 小時）</div>
+        <div style="margin-top:12px"><label>備註</label><input id="fNote"></div>
+        <div class="row" style="margin-top:16px">
+          <button class="btn" id="saveBtn">儲存</button>
+          <button class="btn sec hidden" id="cancelEditBtn">取消編輯</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2 id="dayTitle"></h2>
+        <div class="scroll" id="dayList"></div>
+      </div>
+    </section>
+
+    <section id="tab-batch" class="hidden">
+      <div class="card">
+        <h2>1. 選日期</h2>
+        <div style="margin-bottom:12px">
+          <label class="chk"><input type="radio" name="bMode" value="single" checked> 單日</label>
+          <label class="chk"><input type="radio" name="bMode" value="range"> 日期區間（每天都登記一樣的內容）</label>
+        </div>
+        <div class="grid">
+          <div><label id="bFromLabel">日期</label><input type="date" id="bFrom"></div>
+          <div class="bRange hidden"><label>結束日期</label><input type="date" id="bTo"></div>
+        </div>
+        <div class="bRange hidden" style="margin-top:12px">
+          <label>只登記這些星期</label>
+          <div id="bWeekdays"></div>
+        </div>
+        <div class="muted" id="bDaysInfo" style="margin-top:8px;font-size:14px"></div>
+      </div>
+
+      <div class="card">
+        <h2>2. 預設值</h2>
+        <div class="grid">
+          <div><label>工作地點</label><select id="bSite"></select></div>
+          <div><label>開始</label><select id="bStart" class="t"></select></div>
+          <div><label>結束</label><select id="bEnd" class="t"></select></div>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <button class="btn sec small" id="bApplyDefaults">套用到下方所有列</button>
+          <span class="muted" style="font-size:13px">新增的列會自動帶入預設值</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>3. 人員與機具（每一列 = 每天一筆）</h2>
+        <div class="row">
+          <button class="btn sec small" id="bAddRow">＋ 新增一列</button>
+          <button class="btn sec small" id="bAddAll">加入所有人員</button>
+          <span class="muted" style="font-size:14px;margin-left:8px">從</span>
+          <input type="date" id="bCopyDate" style="width:auto">
+          <button class="btn sec small" id="bCopyBtn">複製那天的紀錄</button>
+          <span style="flex:1"></span>
+          <button class="btn danger small" id="bClear">清空</button>
+        </div>
+        <div class="scroll" style="margin-top:12px" id="bRows"></div>
+      </div>
+
+      <div class="card">
+        <div id="bSummary" class="big"></div>
+        <div id="bErrors" class="msgs err"></div>
+        <div id="bWarnings" class="msgs warn hidden"></div>
+        <button class="btn" id="bSaveBtn">批次儲存</button>
+      </div>
+    </section>
+
+    <section id="tab-list" class="hidden">
+      <div class="card">
+        <div class="grid">
+          <div><label>起日</label><input type="date" id="qFrom"></div>
+          <div><label>迄日</label><input type="date" id="qTo"></div>
+          <div><label>人員</label><select id="qPerson"></select></div>
+          <div><label>工作地點</label><select id="qSite"></select></div>
+          <div><label>機具</label><select id="qMachine"></select></div>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <button class="btn sec small" data-range="this">本月</button>
+          <button class="btn sec small" data-range="last">上月</button>
+          <span style="flex:1"></span>
+          <button class="btn" id="exportBtn">匯出 Excel</button>
+        </div>
+      </div>
+      <div class="card">
+        <div id="listSummary" style="margin-bottom:8px"></div>
+        <div class="scroll" id="recordList"></div>
+      </div>
+    </section>
+
+    <section id="tab-master" class="hidden"><div id="masterCards"></div></section>
+  </main>
+</div>
+
+<div id="loading"><div>處理中…</div></div>
+<div id="toast"></div>
+
+<script>
+// 如果不想每台裝置都輸入後端網址，可以把網址填在這裡
+const DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbx7bqLdNWOEu1boJ9u7asGqbbLoLaP3c1yXQRh5LeXt4TkAWyJh8koap2tpA-giCwA9/exec';
+
+const TYPES = { people: '人員', sites: '工作地點', machines: '機具' };
+const FIELD = { people: 'person', sites: 'site', machines: 'machine' };
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pad = n => String(n).padStart(2, '0');
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const round2 = n => Math.round(n * 100) / 100;
+const sumHours = rows => round2(rows.reduce((a, r) => a + (Number(r.hours) || 0), 0));
+const byTime = (a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start) || a.person.localeCompare(b.person);
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
+  del(k) { try { localStorage.removeItem(k); } catch (e) {} }
+};
+
+let API_URL = '', PASSWORD = '';
+let data = { people: [], sites: [], machines: [], records: [] };
+let editingId = null;
+
+/* ---------- 共用 ---------- */
+
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.style.display = 'block';
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => (t.style.display = 'none'), 3000);
+}
+
+async function api(action, payload = {}) {
+  $('#loading').style.display = 'flex';
+  try {
+    let res;
+    try {
+      res = await fetch(API_URL, { method: 'POST', body: JSON.stringify({ password: PASSWORD, action, ...payload }) });
+    } catch (e) {
+      throw new Error('無法連線到後端，請檢查網路或後端網址');
+    }
+    let json;
+    try { json = await res.json(); } catch (e) { throw new Error('後端回應格式錯誤，請確認網址和部署設定'); }
+    if (!json.ok) throw new Error(json.error || '發生錯誤');
+    return json.data;
+  } finally {
+    $('#loading').style.display = 'none';
+  }
+}
+
+async function run(fn) {
+  try { await fn(); } catch (e) { toast(e.message); }
+}
+
+function toMin(t) { const m = /^(\d{1,2}):(\d{2})/.exec(t || ''); return m ? +m[1] * 60 + +m[2] : null; }
+function span(start, end) {
+  const s = toMin(start), e = toMin(end);
+  if (s == null || e == null || s === e) return null;
+  return [s, e > s ? e : e + 1440];
+}
+const LUNCH = [12 * 60, 13 * 60]; // 午休 12:00–13:00 自動扣除
+
+// 時間選單：00:00 ~ 23:30，每半小時一格
+const TIMES = Array.from({ length: 48 }, (_, i) => `${pad(Math.floor(i / 2))}:${i % 2 ? '30' : '00'}`);
+function timeOpts(cur) {
+  const list = TIMES.includes(cur) || !cur ? TIMES : [cur, ...TIMES];
+  return list.map(t => `<option value="${t}"${t === cur ? ' selected' : ''}>${t}</option>`).join('');
+}
+const onHalfHour = t => /^\d{2}:(00|30)$/.test(t || '');
+
+/** 午休重疊的分鐘數（跨夜時也算到隔天中午） */
+function lunchMinutes(sp) {
+  let m = 0;
+  [0, 1440].forEach(off => {
+    m += Math.max(0, Math.min(sp[1], LUNCH[1] + off) - Math.max(sp[0], LUNCH[0] + off));
+  });
+  return m;
+}
+
+/** 工時 = 結束 − 開始 − 午休重疊；時間須為整點或半點 */
+function calcHours(start, end) {
+  if (!onHalfHour(start) || !onHalfHour(end)) return null;
+  const sp = span(start, end);
+  if (!sp) return null;
+  const m = sp[1] - sp[0] - lunchMinutes(sp);
+  return m > 0 ? round2(m / 60) : null;
+}
+
+/* ---------- 登入 ---------- */
+
+function showLogin() {
+  $('#appView').classList.add('hidden');
+  $('#loginView').classList.remove('hidden');
+  if (DEFAULT_API_URL) $('#urlField').classList.add('hidden');
+  $('#loginUrl').value = API_URL || store.get('wt_url') || '';
+}
+
+async function login() {
+  API_URL = DEFAULT_API_URL || $('#loginUrl').value.trim();
+  PASSWORD = $('#loginPw').value;
+  if (!API_URL) return toast('請輸入後端網址');
+  try {
+    data = await api('getAll');
+  } catch (e) {
+    return toast('登入失敗：' + e.message);
+  }
+  store.set('wt_url', API_URL);
+  store.set('wt_pw', PASSWORD);
+  $('#loginPw').value = '';
+  enterApp();
+}
+
+function logout() {
+  store.del('wt_pw');
+  PASSWORD = '';
+  data = { people: [], sites: [], machines: [], records: [] };
+  showLogin();
+}
+
+function enterApp() {
+  $('#loginView').classList.add('hidden');
+  $('#appView').classList.remove('hidden');
+  renderAll();
+}
+
+/* ---------- 畫面 ---------- */
+
+let entryMode = 'single';
+
+function showTab(name) {
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
+  const isEntry = name === 'entry';
+  $('#entrySwitch').classList.toggle('hidden', !isEntry);
+  $('#tab-entry').classList.toggle('hidden', !(isEntry && entryMode === 'single'));
+  $('#tab-batch').classList.toggle('hidden', !(isEntry && entryMode === 'batch'));
+  ['list', 'master'].forEach(t => $('#tab-' + t).classList.toggle('hidden', t !== name));
+}
+
+function setEntryMode(mode) {
+  entryMode = mode;
+  document.querySelectorAll('#entrySwitch button').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
+  showTab('entry');
+}
+
+function renderAll() {
+  fillSelects();
+  updateHours();
+  renderDayList();
+  renderRecords();
+  renderMasters();
+  renderBatchRows();
+}
+
+// 下拉選單：只列出使用中的項目；目前的值如果已停用，也保留在選單裡
+function formOpts(list, cur, ph) {
+  const names = list.filter(x => x.active).map(x => x.name);
+  if (cur && !names.includes(cur)) names.push(cur);
+  return `<option value="">${ph}</option>` + names.map(n => `<option value="${esc(n)}"${n === cur ? ' selected' : ''}>${esc(n)}</option>`).join('');
+}
+
+function fillSelects(cur = {}) {
+  const filterOpts = (list, cur) => {
+    const names = list.map(x => x.name);
+    return '<option value="">全部</option>' + names.map(n => `<option value="${esc(n)}"${n === cur ? ' selected' : ''}>${esc(n)}</option>`).join('');
+  };
+  $('#fPerson').innerHTML = formOpts(data.people, cur.person ?? $('#fPerson').value, '請選擇人員');
+  $('#fSite').innerHTML = formOpts(data.sites, cur.site ?? $('#fSite').value, '請選擇地點');
+  $('#fMachine').innerHTML = formOpts(data.machines, cur.machine ?? $('#fMachine').value, '請選擇機具');
+  $('#qPerson').innerHTML = filterOpts(data.people, $('#qPerson').value);
+  $('#qSite').innerHTML = filterOpts(data.sites, $('#qSite').value);
+  $('#qMachine').innerHTML = filterOpts(data.machines, $('#qMachine').value);
+  $('#bSite').innerHTML = formOpts(data.sites, $('#bSite').value, '請選擇地點');
+}
+
+function updateHours() {
+  const h = calcHours($('#fStart').value, $('#fEnd').value);
+  $('#fHours').textContent = h == null ? '-' : h;
+}
+
+function recordTable(rows, showDate) {
+  if (!rows.length) return '<div class="muted">沒有紀錄</div>';
+  return '<table><thead><tr>' + (showDate ? '<th>日期</th>' : '') +
+    '<th>人員</th><th>工作地點</th><th>機具</th><th>時間</th><th class="num">工時</th><th>備註</th><th></th></tr></thead><tbody>' +
+    rows.map(r => '<tr>' + (showDate ? `<td>${esc(r.date)}</td>` : '') +
+      `<td>${esc(r.person)}</td><td>${esc(r.site)}</td><td>${esc(r.machine)}</td>` +
+      `<td>${esc(r.start)}–${esc(r.end)}</td><td class="num"><b>${r.hours}</b></td><td>${esc(r.note)}</td>` +
+      `<td><button class="btn sec small" data-edit="${esc(r.id)}">編輯</button> <button class="btn danger small" data-del="${esc(r.id)}">刪除</button></td></tr>`
+    ).join('') + '</tbody></table>';
+}
+
+function renderDayList() {
+  const d = $('#fDate').value;
+  const rows = data.records.filter(r => r.date === d).sort(byTime);
+  $('#dayTitle').textContent = `${d || ''} 已登記 ${rows.length} 筆，共 ${sumHours(rows)} 小時`;
+  $('#dayList').innerHTML = recordTable(rows, false);
+}
+
+function filtered() {
+  const f = $('#qFrom').value, t = $('#qTo').value, p = $('#qPerson').value, s = $('#qSite').value, m = $('#qMachine').value;
+  return data.records.filter(r => (!f || r.date >= f) && (!t || r.date <= t) && (!p || r.person === p) && (!s || r.site === s) && (!m || r.machine === m));
+}
+
+function renderRecords() {
+  const rows = filtered().sort(byTime).reverse();
+  $('#listSummary').innerHTML = `共 <b>${rows.length}</b> 筆，總工時 <b>${sumHours(rows)}</b> 小時`;
+  $('#recordList').innerHTML = recordTable(rows, true);
+}
+
+function setRange(which) {
+  const d = new Date();
+  let y = d.getFullYear(), m = d.getMonth();
+  if (which === 'last') { m--; if (m < 0) { m = 11; y--; } }
+  $('#qFrom').value = ymd(new Date(y, m, 1));
+  $('#qTo').value = ymd(new Date(y, m + 1, 0));
+  renderRecords();
+}
+
+function renderMasters() {
+  $('#masterCards').innerHTML = Object.entries(TYPES).map(([type, label]) => {
+    const list = data[type];
+    const rows = list.map(x => {
+      const used = data.records.filter(r => r[FIELD[type]] === x.name).length;
+      return `<tr class="${x.active ? '' : 'off'}"><td>${esc(x.name)}</td><td>${esc(x.note)}</td>` +
+        `<td><span class="tag ${x.active ? '' : 'off'}">${x.active ? '使用中' : '已停用'}</span></td><td class="num">${used}</td>` +
+        `<td><button class="btn sec small" data-mact="edit" data-type="${type}" data-id="${esc(x.id)}">編輯</button> ` +
+        `<button class="btn sec small" data-mact="toggle" data-type="${type}" data-id="${esc(x.id)}">${x.active ? '停用' : '啟用'}</button> ` +
+        `<button class="btn danger small" data-mact="delete" data-type="${type}" data-id="${esc(x.id)}">刪除</button></td></tr>`;
+    }).join('');
+    return `<div class="card"><h2>${label}（${list.length}）</h2>
+      <div class="row">
+        <input id="new-${type}-name" placeholder="${label}名稱" style="flex:2;min-width:140px">
+        <input id="new-${type}-note" placeholder="備註（選填）" style="flex:2;min-width:140px">
+        <button class="btn" data-mact="add" data-type="${type}">新增</button>
+      </div>
+      <div class="scroll" style="margin-top:12px">${list.length
+        ? `<table><thead><tr><th>名稱</th><th>備註</th><th>狀態</th><th class="num">紀錄數</th><th></th></tr></thead><tbody>${rows}</tbody></table>`
+        : '<div class="muted">尚無資料</div>'}</div></div>`;
+  }).join('') + '<p class="muted" style="font-size:13px">停用後不會出現在登記的選單中，但舊紀錄保留。已有紀錄的項目不能刪除，只能停用。改名時，舊紀錄會一起更新。</p>';
+}
+
+/* ---------- 工時紀錄操作 ---------- */
+
+function readForm() {
+  return {
+    date: $('#fDate').value,
+    person: $('#fPerson').value,
+    site: $('#fSite').value,
+    machine: $('#fMachine').value,
+    start: $('#fStart').value,
+    end: $('#fEnd').value,
+    note: $('#fNote').value.trim()
+  };
+}
+
+async function saveRecord() {
+  const r = readForm();
+  if (!r.date) return toast('請選擇日期');
+  if (!r.person) return toast('請選擇人員');
+  if (!r.site) return toast('請選擇工作地點');
+  if (!r.machine) return toast('請選擇機具');
+  if (calcHours(r.start, r.end) == null) return toast('時間不正確：請選整點或半點，且工時要大於 0');
+
+  const mine = span(r.start, r.end);
+  const clash = data.records.filter(x => x.id !== editingId && x.date === r.date &&
+    (x.person === r.person || x.machine === r.machine) && (() => {
+      const o = span(x.start, x.end);
+      return o && mine[0] < o[1] && o[0] < mine[1];
+    })());
+  if (clash.length) {
+    const msg = clash.map(x => `・${x.person} / ${x.machine} ${x.start}–${x.end}`).join('\n');
+    if (!confirm(`這個時段和以下紀錄重疊（同一人或同一台機具）：\n${msg}\n\n仍要儲存嗎？`)) return;
+  }
+
+  const wasEditing = !!editingId;
+  data = await api('saveRecord', { record: { ...r, id: editingId || '' } });
+  toast(wasEditing ? '已更新' : '已儲存');
+  endEdit();
+  $('#fPerson').value = '';
+  $('#fMachine').value = '';
+  $('#fNote').value = '';
+  renderAll();
+}
+
+function startEdit(id) {
+  const r = data.records.find(x => x.id === id);
+  if (!r) return;
+  editingId = id;
+  $('#fDate').value = r.date;
+  $('#fStart').innerHTML = timeOpts(r.start);
+  $('#fEnd').innerHTML = timeOpts(r.end);
+  $('#fNote').value = r.note;
+  fillSelects(r);
+  $('#entryTitle').textContent = '編輯紀錄';
+  setEntryMode('single');
+  $('#entryCard').classList.add('editing');
+  $('#saveBtn').textContent = '更新';
+  $('#cancelEditBtn').classList.remove('hidden');
+  updateHours();
+  renderDayList();
+  showTab('entry');
+  window.scrollTo(0, 0);
+}
+
+function endEdit() {
+  editingId = null;
+  $('#entryTitle').textContent = '單獨登記';
+  $('#entryCard').classList.remove('editing');
+  $('#saveBtn').textContent = '儲存';
+  $('#cancelEditBtn').classList.add('hidden');
+}
+
+async function deleteRecord(id) {
+  const r = data.records.find(x => x.id === id);
+  if (!r) return;
+  if (!confirm(`確定刪除這筆紀錄？\n${r.date} ${r.person} / ${r.site} / ${r.machine} ${r.start}–${r.end}`)) return;
+  data = await api('deleteRecord', { id });
+  if (editingId === id) endEdit();
+  toast('已刪除');
+  renderAll();
+}
+
+/* ---------- 人員 / 地點 / 機具操作 ---------- */
+
+async function masterAction(act, type, id) {
+  const label = TYPES[type];
+  const cur = data[type].find(x => x.id === id);
+  if (act === 'add') {
+    const name = $(`#new-${type}-name`).value.trim();
+    const note = $(`#new-${type}-note`).value.trim();
+    if (!name) return toast(`請輸入${label}名稱`);
+    data = await api('addMaster', { type, item: { name, note } });
+    toast(`已新增${label}：${name}`);
+  } else if (act === 'edit') {
+    const name = prompt(`${label}名稱（改名後舊紀錄會一起更新）`, cur.name);
+    if (name === null) return;
+    const note = prompt('備註', cur.note);
+    if (note === null) return;
+    if (name.trim() === cur.name && note.trim() === cur.note) return;
+    data = await api('updateMaster', { type, item: { ...cur, name: name.trim(), note: note.trim() } });
+    toast('已更新');
+  } else if (act === 'toggle') {
+    data = await api('updateMaster', { type, item: { ...cur, active: !cur.active } });
+    toast(cur.active ? `已停用：${cur.name}` : `已啟用：${cur.name}`);
+  } else if (act === 'delete') {
+    if (!confirm(`確定刪除${label}「${cur.name}」？`)) return;
+    data = await api('deleteMaster', { type, id });
+    toast('已刪除');
+  }
+  renderAll();
+}
+
+/* ---------- 批次登記 ---------- */
+
+const WD = ['日', '一', '二', '三', '四', '五', '六'];
+const MAX_BATCH = 500;
+let bRows = [];
+
+const fmtDay = d => `${d.slice(5).replace('-', '/')}(${WD[new Date(d + 'T00:00:00').getDay()]})`;
+const bDefaults = () => ({ site: $('#bSite').value, start: $('#bStart').value, end: $('#bEnd').value });
+const bNewRow = (over = {}) => ({ person: '', machine: '', note: '', ...bDefaults(), ...over });
+const overlaps = (a, b) => { const x = span(a.start, a.end), y = span(b.start, b.end); return x && y && x[0] < y[1] && y[0] < x[1]; };
+
+function bMode() { return document.querySelector('input[name=bMode]:checked').value; }
+
+function bDates() {
+  const from = $('#bFrom').value;
+  if (!from) return [];
+  if (bMode() === 'single') return [from];
+  const to = $('#bTo').value;
+  if (!to || to < from) return [];
+  const wds = [...document.querySelectorAll('#bWeekdays input:checked')].map(x => +x.value);
+  const out = [];
+  const d = new Date(from + 'T00:00:00'), end = new Date(to + 'T00:00:00');
+  while (d <= end && out.length <= 400) {
+    if (wds.includes(d.getDay())) out.push(ymd(d));
+    d.setDate(d.getDate() + 1);
+  }
+  return out;
+}
+
+function renderBatchRows() {
+  if (!bRows.length) {
+    $('#bRows').innerHTML = '<div class="muted">還沒有資料，請按「新增一列」、「加入所有人員」或「複製那天的紀錄」。</div>';
+    return updateBatchSummary();
+  }
+  $('#bRows').innerHTML = '<table class="btable"><thead><tr><th>#</th><th>人員</th><th>機具</th><th>工作地點</th><th>開始</th><th>結束</th><th class="num">工時</th><th>備註</th><th></th></tr></thead><tbody>' +
+    bRows.map((r, i) => {
+      const h = calcHours(r.start, r.end);
+      return `<tr data-i="${i}"><td class="muted idx">第 ${i + 1} 列</td>` +
+        `<td data-label="人員"><select data-k="person">${formOpts(data.people, r.person, '選人員')}</select></td>` +
+        `<td data-label="機具"><select data-k="machine">${formOpts(data.machines, r.machine, '選機具')}</select></td>` +
+        `<td data-label="工作地點"><select data-k="site">${formOpts(data.sites, r.site, '選地點')}</select></td>` +
+        `<td data-label="開始"><select class="t" data-k="start">${timeOpts(r.start)}</select></td>` +
+        `<td data-label="結束"><select class="t" data-k="end">${timeOpts(r.end)}</select></td>` +
+        `<td class="num hcell" data-label="工時"><b data-h>${h == null ? '-' : h}</b></td>` +
+        `<td class="notecell" data-label="備註"><input class="note" data-k="note" value="${esc(r.note)}"></td>` +
+        `<td class="acts"><button class="btn sec small" data-bact="dup" data-i="${i}">複製</button> <button class="btn danger small" data-bact="del" data-i="${i}">刪除</button></td></tr>`;
+    }).join('') + '</tbody></table>';
+  updateBatchSummary();
+}
+
+/** 把各列 × 各日期展開成要存的紀錄，並找出錯誤與時段重疊 */
+function buildBatch() {
+  const dates = bDates();
+  const errors = [], warnings = [], records = [];
+  if (!dates.length) errors.push(bMode() === 'single' ? '請選擇日期' : '日期區間內沒有符合的日子，請檢查日期和星期');
+  if (!bRows.length) errors.push('請至少新增一列');
+  bRows.forEach((r, i) => {
+    const miss = [];
+    if (!r.person) miss.push('人員');
+    if (!r.machine) miss.push('機具');
+    if (!r.site) miss.push('工作地點');
+    if (miss.length) errors.push(`第 ${i + 1} 列還沒選${miss.join('、')}`);
+    else if (calcHours(r.start, r.end) == null) errors.push(`第 ${i + 1} 列的時間不正確（請選整點或半點）`);
+  });
+  if (errors.length) return { records, errors, warnings, dates };
+
+  dates.forEach(d => bRows.forEach(r => records.push({
+    date: d, person: r.person, site: r.site, machine: r.machine,
+    start: r.start, end: r.end, note: (r.note || '').trim()
+  })));
+  if (records.length > MAX_BATCH) errors.push(`一次最多 ${MAX_BATCH} 筆，目前 ${records.length} 筆，請縮短日期區間或分批儲存`);
+
+  const tag = x => `${x.person} / ${x.machine} ${x.start}–${x.end}`;
+  records.forEach((r, i) => {
+    data.records.forEach(x => {
+      if (x.date === r.date && (x.person === r.person || x.machine === r.machine) && overlaps(x, r))
+        warnings.push(`${fmtDay(r.date)} ${tag(r)}　和已登記的 ${tag(x)} 重疊`);
+    });
+    for (let j = 0; j < i; j++) {
+      const x = records[j];
+      if (x.date === r.date && (x.person === r.person || x.machine === r.machine) && overlaps(x, r))
+        warnings.push(`${fmtDay(r.date)} ${tag(r)}　和本次的 ${tag(x)} 重疊`);
+    }
+  });
+  return { records, errors, warnings, dates };
+}
+
+function updateBatchSummary() {
+  const dates = bDates();
+  const shown = dates.slice(0, 14).map(fmtDay).join('、');
+  $('#bDaysInfo').textContent = dates.length ? `共 ${dates.length} 天：${shown}${dates.length > 14 ? ' …' : ''}` : '';
+
+  const { records, errors, warnings } = buildBatch();
+  const okErrors = bRows.length ? errors : [];
+  $('#bSummary').innerHTML = records.length && !errors.length
+    ? `將建立 <b>${records.length}</b> 筆紀錄（${dates.length} 天 × ${bRows.length} 列），共 <b>${sumHours(records.map(r => ({ hours: calcHours(r.start, r.end) })))}</b> 小時`
+    : '尚未完成，請依提示補齊';
+  $('#bErrors').innerHTML = okErrors.map(e => '・' + esc(e)).join('<br>');
+  const w = $('#bWarnings');
+  w.classList.toggle('hidden', !warnings.length);
+  w.innerHTML = warnings.length
+    ? `<b>⚠ 有 ${warnings.length} 個時段重疊（同一人或同一台機具）</b><br>` + warnings.slice(0, 10).map(x => '・' + esc(x)).join('<br>') + (warnings.length > 10 ? `<br>…還有 ${warnings.length - 10} 個` : '')
+    : '';
+  $('#bSaveBtn').disabled = !records.length || errors.length > 0;
+  $('#bSaveBtn').style.opacity = $('#bSaveBtn').disabled ? .5 : 1;
+}
+
+function batchRowAction(act, i) {
+  if (act === 'dup') bRows.splice(i + 1, 0, { ...bRows[i] });
+  if (act === 'del') bRows.splice(i, 1);
+  renderBatchRows();
+}
+
+function batchAddAll() {
+  const have = new Set(bRows.map(r => r.person));
+  const add = data.people.filter(p => p.active && !have.has(p.name));
+  if (!add.length) return toast(data.people.some(p => p.active) ? '所有人員都已經在表格裡了' : '還沒有人員，請先到「資料管理」新增');
+  add.forEach(p => bRows.push(bNewRow({ person: p.name })));
+  renderBatchRows();
+}
+
+function batchCopyDay() {
+  const d = $('#bCopyDate').value;
+  const src = data.records.filter(r => r.date === d).sort(byTime);
+  if (!src.length) return toast(`${d || '這天'} 沒有紀錄可以複製`);
+  src.forEach(r => bRows.push({ person: r.person, machine: r.machine, site: r.site, start: r.start, end: r.end, note: r.note }));
+  renderBatchRows();
+  toast(`已加入 ${src.length} 列，記得確認上方的日期`);
+}
+
+async function saveBatch() {
+  const { records, errors, warnings } = buildBatch();
+  if (errors.length) return toast(errors[0]);
+  let msg = `確定要建立 ${records.length} 筆紀錄嗎？`;
+  if (warnings.length) msg += `\n\n注意：有 ${warnings.length} 個時段重疊，詳細內容請看頁面上的黃色清單。`;
+  if (!confirm(msg)) return;
+  data = await api('saveRecords', { records });
+  toast(`已儲存 ${records.length} 筆`);
+  bRows = [];
+  renderAll();
+}
+
+function initBatch() {
+  $('#bWeekdays').innerHTML = [1, 2, 3, 4, 5, 6, 0].map(d =>
+    `<label class="chk"><input type="checkbox" value="${d}"${d === 0 ? '' : ' checked'}> ${WD[d]}</label>`).join('');
+  const today = new Date(), yest = new Date();
+  yest.setDate(yest.getDate() - 1);
+  $('#bFrom').value = ymd(today);
+  $('#bTo').value = ymd(today);
+  $('#bCopyDate').value = ymd(yest);
+
+  document.querySelectorAll('input[name=bMode]').forEach(x => x.addEventListener('change', () => {
+    const range = bMode() === 'range';
+    document.querySelectorAll('.bRange').forEach(el => el.classList.toggle('hidden', !range));
+    $('#bFromLabel').textContent = range ? '開始日期' : '日期';
+    updateBatchSummary();
+  }));
+  ['#bFrom', '#bTo'].forEach(s => $(s).addEventListener('change', updateBatchSummary));
+  $('#bWeekdays').addEventListener('change', updateBatchSummary);
+
+  const onCell = e => {
+    const tr = e.target.closest('tr[data-i]'), k = e.target.dataset.k;
+    if (!tr || !k) return;
+    const r = bRows[+tr.dataset.i];
+    r[k] = e.target.value;
+    const h = calcHours(r.start, r.end);
+    tr.querySelector('[data-h]').textContent = h == null ? '-' : h;
+    updateBatchSummary();
+  };
+  $('#bRows').addEventListener('input', onCell);
+  $('#bRows').addEventListener('change', onCell);
+
+  $('#bAddRow').onclick = () => { bRows.push(bNewRow()); renderBatchRows(); };
+  $('#bAddAll').onclick = batchAddAll;
+  $('#bCopyBtn').onclick = batchCopyDay;
+  $('#bClear').onclick = () => { if (bRows.length && confirm('確定清空表格？')) { bRows = []; renderBatchRows(); } };
+  $('#bApplyDefaults').onclick = () => {
+    if (!bRows.length) return toast('表格裡還沒有資料');
+    const d = bDefaults();
+    bRows.forEach(r => Object.assign(r, d));
+    renderBatchRows();
+    toast('已套用到所有列');
+  };
+  $('#bSaveBtn').onclick = () => run(saveBatch);
+}
+
+/* ---------- 匯出 Excel ---------- */
+
+function exportExcel() {
+  if (typeof XLSX === 'undefined') return toast('Excel 元件載入失敗，請重新整理頁面');
+  const rows = filtered().sort(byTime);
+  if (!rows.length) return toast('目前條件下沒有資料可匯出');
+  const from = $('#qFrom').value || rows[0].date;
+  const to = $('#qTo').value || rows[rows.length - 1].date;
+  const total = sumHours(rows);
+
+  const detail = rows.map(r => ({
+    '日期': r.date, '人員': r.person, '工作地點': r.site, '機具': r.machine,
+    '開始': r.start, '結束': r.end, '工時': r.hours, '備註': r.note
+  }));
+  detail.push({ '日期': '合計', '工時': total });
+
+  const summary = (field, label) => {
+    const map = new Map();
+    rows.forEach(r => {
+      const g = map.get(r[field]) || { n: 0, h: 0 };
+      g.n++; g.h += Number(r.hours) || 0;
+      map.set(r[field], g);
+    });
+    const out = [...map.entries()].map(([k, g]) => ({ [label]: k, '筆數': g.n, '總工時': round2(g.h) }));
+    out.push({ [label]: '合計', '筆數': rows.length, '總工時': total });
+    return out;
+  };
+
+  const wb = XLSX.utils.book_new();
+  const add = (json, name, widths) => {
+    const ws = XLSX.utils.json_to_sheet(json);
+    ws['!cols'] = widths.map(w => ({ wch: w }));
+    XLSX.utils.book_append_sheet(wb, ws, name);
+  };
+  add(detail, '明細', [12, 10, 16, 14, 8, 8, 8, 24]);
+  add(summary('person', '人員'), '依人員', [14, 8, 10]);
+  add(summary('machine', '機具'), '依機具', [16, 8, 10]);
+  add(summary('site', '工作地點'), '依地點', [18, 8, 10]);
+  XLSX.writeFile(wb, `工時紀錄_${from}_${to}.xlsx`);
+}
+
+/* ---------- 事件 ---------- */
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.tab) return showTab(b.dataset.tab);
+  if (b.dataset.mode) return setEntryMode(b.dataset.mode);
+  if (b.dataset.edit) return startEdit(b.dataset.edit);
+  if (b.dataset.del) return run(() => deleteRecord(b.dataset.del));
+  if (b.dataset.range) return setRange(b.dataset.range);
+  if (b.dataset.mact) return run(() => masterAction(b.dataset.mact, b.dataset.type, b.dataset.id));
+  if (b.dataset.bact) return batchRowAction(b.dataset.bact, +b.dataset.i);
+});
+$('#loginBtn').onclick = () => run(login);
+$('#loginPw').addEventListener('keydown', e => { if (e.key === 'Enter') run(login); });
+$('#logoutBtn').onclick = logout;
+$('#refreshBtn').onclick = () => run(async () => { data = await api('getAll'); renderAll(); toast('已更新為最新資料'); });
+$('#saveBtn').onclick = () => run(saveRecord);
+$('#cancelEditBtn').onclick = () => { endEdit(); $('#fNote').value = ''; };
+$('#exportBtn').onclick = exportExcel;
+['#fStart', '#fEnd'].forEach(s => $(s).addEventListener('change', updateHours));
+$('#fDate').addEventListener('change', renderDayList);
+['#qFrom', '#qTo', '#qPerson', '#qSite', '#qMachine'].forEach(s => $(s).addEventListener('change', renderRecords));
+
+/* ---------- 啟動 ---------- */
+
+(async function init() {
+  $('#fDate').value = ymd(new Date());
+  $('#fStart').innerHTML = $('#bStart').innerHTML = timeOpts('08:00');
+  $('#fEnd').innerHTML = $('#bEnd').innerHTML = timeOpts('17:00');
+  setRange('this');
+  initBatch();
+  renderBatchRows();
+  API_URL = DEFAULT_API_URL || store.get('wt_url') || '';
+  PASSWORD = store.get('wt_pw') || '';
+  if (API_URL && PASSWORD) {
+    try {
+      data = await api('getAll');
+      return enterApp();
+    } catch (e) {
+      toast('自動登入失敗：' + e.message);
+    }
+  }
+  showLogin();
+})();
+</script>
+</body>
+</html>
