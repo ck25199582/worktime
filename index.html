@@ -1035,6 +1035,29 @@ $('#masterCards').addEventListener('change', e => {
 });
 ['#qFrom', '#qTo', '#qPerson', '#qClient', '#qSite', '#qMachine'].forEach(s => $(s).addEventListener('change', renderRecords));
 
+/* ---------- 自動更新 ---------- */
+
+let lastSync = Date.now();
+
+/** 回到畫面時重新抓最新資料；正在填的內容會保留 */
+async function autoRefresh() {
+  if (document.visibilityState !== 'visible' || $('#appView').classList.contains('hidden')) return;
+  if ($('#loading').style.display === 'flex' || Date.now() - lastSync < 10000) return;
+  lastSync = Date.now();
+  await run(async () => {
+    const fresh = await api('getAll');
+    if (!PASSWORD) return; // 更新途中已登出
+    data = fresh;
+    const typed = [...document.querySelectorAll('#masterCards input')].filter(i => i.value).map(i => [i.id, i.value]);
+    renderAll();
+    typed.forEach(([id, v]) => { const i = document.getElementById(id); if (i) i.value = v; });
+    toast('已更新為最新資料');
+  });
+}
+document.addEventListener('visibilitychange', autoRefresh);
+window.addEventListener('pageshow', autoRefresh);
+window.addEventListener('online', autoRefresh);
+
 /* ---------- 啟動 ---------- */
 
 (async function init() {
