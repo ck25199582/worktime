@@ -516,10 +516,10 @@ function updateHours() {
 function recordTable(rows, showDate) {
   if (!rows.length) return '<div class="muted">沒有紀錄</div>';
   return '<table><thead><tr>' + (showDate ? '<th>日期</th>' : '') +
-    '<th>人員</th><th>業主</th><th>工作地點</th><th>機具</th><th>時間</th><th class="num">工時</th><th>備註</th><th></th></tr></thead><tbody>' +
+    '<th>人員</th><th>業主</th><th>工作地點</th><th>機具</th><th class="num">工時</th><th>時間</th><th>備註</th><th></th></tr></thead><tbody>' +
     rows.map(r => '<tr>' + (showDate ? `<td>${esc(r.date)}</td>` : '') +
       `<td>${esc(r.person)}</td><td>${esc(r.client)}</td><td>${esc(r.site)}</td><td>${esc(r.machine)}</td>` +
-      `<td>${esc(r.start)}–${esc(r.end)}</td><td class="num"><b>${r.hours}</b></td><td>${esc(r.note)}</td>` +
+      `<td class="num"><b>${r.hours}</b></td><td>${esc(r.start)}–${esc(r.end)}</td><td>${esc(r.note)}</td>` +
       `<td><button class="btn sec small" data-edit="${esc(r.id)}">編輯</button> <button class="btn danger small" data-del="${esc(r.id)}">刪除</button></td></tr>`
     ).join('') + '</tbody></table>';
 }
@@ -960,11 +960,11 @@ function exportExcel() {
   const labor = rows.filter(r => r.machine === NO_MACHINE);
   const diggerSheet = digger.map(r => ({
     '日期': r.date, '業主': r.client, '工地': r.site, '車型': r.machine, '車型備註': vendor(r.machine),
-    '司機': r.person, '開始': r.start, '結束': r.end, '工時': r.hours, '備註': r.note
+    '司機': r.person, '工時': r.hours, '開始': r.start, '結束': r.end, '備註': r.note
   }));
   if (digger.length) diggerSheet.push({ '日期': '合計', '工時': sumHours(digger) });
   const laborSheet = labor.map(r => ({
-    '日期': r.date, '粗工': r.person, '業主': r.client, '工地': r.site, '開始': r.start, '結束': r.end, '工時': r.hours, '備註': r.note
+    '日期': r.date, '粗工': r.person, '業主': r.client, '工地': r.site, '工時': r.hours, '開始': r.start, '結束': r.end, '備註': r.note
   }));
   if (labor.length) laborSheet.push({ '日期': '合計', '工時': sumHours(labor) });
 
