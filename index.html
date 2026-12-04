@@ -74,6 +74,17 @@ tr.off td{color:#999}
 .brow .tline select{width:auto;padding:6px 8px}
 .brow input.note{margin-top:10px;padding:7px 10px}
 .tip{font-size:13px;color:var(--muted)}
+.parent{border:1px solid var(--line);border-radius:10px;padding:12px;margin-top:12px;background:#fcfcfd}
+.parent.none{border-color:#f0d58a;background:var(--warn)}
+.phead,.child{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.phead .name{font-size:17px;font-weight:700}
+.off>.name,.child.off .cname{color:#999}
+.children{margin:8px 0 0 8px;padding-left:12px;border-left:3px solid var(--pri-soft)}
+.child{padding:8px 0;border-bottom:1px solid var(--line)}
+.child .cname{flex:1;min-width:100px}
+.child select{width:auto;max-width:100%}
+.addline{display:flex;gap:8px;margin-top:8px}
+.addline .btn{white-space:nowrap}
 .seg{display:flex;gap:4px;background:#e4e7eb;border-radius:10px;padding:4px;margin-bottom:16px}
 .seg button{flex:1;border:0;background:transparent;padding:10px;border-radius:8px;font-size:15px;color:var(--muted);cursor:pointer;font-family:inherit}
 .seg button.on{background:#fff;color:var(--pri);font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.12)}
@@ -343,6 +354,56 @@ function lastClientOf(site) {
   return r ? r.client : '';
 }
 
+/* ---------- 業主（母）與工作地點（子） ---------- */
+
+// 工作地點所屬業主的 id 記在工地的 note 欄位，業主改名時關係不會斷
+const parentOf = site => data.clients.find(c => c.id === site.note);
+
+/** 某業主可選的工地：自己的子項目，加上尚未歸類的；沒選業主時全部列出 */
+function sitesFor(clientName) {
+  const c = data.clients.find(x => x.name === clientName);
+  if (!c) return data.sites;
+  return data.sites.filter(s => { const p = parentOf(s); return !p || p.id === c.id; });
+}
+
+/** 換業主：清掉不屬於他的工地，再自動帶入 */
+function onClientChange(clientSel, siteSel) {
+  const client = $(clientSel).value;
+  const allowed = sitesFor(client);
+  const cur = allowed.some(s => s.name === $(siteSel).value) ? $(siteSel).value : '';
+  const c = data.clients.find(x => x.name === client);
+  const own = c ? allowed.filter(s => s.active && s.note === c.id) : [];
+  const last = lastSiteOf(client);
+  const next = cur || (own.some(s => s.name === last) ? last : own.length === 1 ? own[0].name : '');
+  $(siteSel).innerHTML = formOpts(allowed, next, '請選擇地點');
+  $(siteSel).value = next;
+}
+
+/** 選工地：自動帶入所屬業主 */
+function onSiteChange(clientSel, siteSel) {
+  const name = $(siteSel).value;
+  if (!name) return;
+  const site = data.sites.find(s => s.name === name);
+  const p = site && parentOf(site);
+  const client = p ? p.name : lastClientOf(name);
+  if (!client) return;
+  $(clientSel).innerHTML = formOpts(data.clients, client, '（無）');
+  $(siteSel).innerHTML = formOpts(sitesFor(client), name, '請選擇地點');
+}
+
+/** 尚未歸類的工地，依紀錄推測業主（只在紀錄裡僅出現一個業主時） */
+function guessParent(site) {
+  const names = [...new Set(data.records.filter(r => r.site === site.name && r.client).map(r => r.client))];
+  return names.length === 1 ? data.clients.find(c => c.name === names[0]) : undefined;
+}
+
+async function setParent(siteId, clientId) {
+  const site = data.sites.find(x => x.id === siteId);
+  data = await api('updateMaster', { type: 'sites', item: { ...site, note: clientId } });
+  const saved = data.sites.find(x => x.id === siteId);
+  if (!saved || (saved.note || '') !== clientId) throw new Error('後端沒有儲存工地的所屬業主，需要修改 Apps Script');
+}
+
 /* ---------- 登入 ---------- */
 
 function showLogin() {
@@ -421,15 +482,25 @@ function fillSelects(cur = {}) {
     return '<option value="">全部</option>' + names.map(n => `<option value="${esc(n)}"${n === cur ? ' selected' : ''}>${esc(n)}</option>`).join('');
   };
   $('#fPerson').innerHTML = formOpts(data.people, cur.person ?? $('#fPerson').value, '請選擇人員');
-  $('#fSite').innerHTML = formOpts(data.sites, cur.site ?? $('#fSite').value, '請選擇地點');
-  $('#fClient').innerHTML = formOpts(data.clients, cur.client ?? $('#fClient').value, '（無）');
+  const fc = cur.client ?? $('#fClient').value;
+  $('#fClient').innerHTML = formOpts(data.clients, fc, '（無）');
+  $('#fSite').innerHTML = formOpts(sitesFor(fc), cur.site ?? $('#fSite').value, '請選擇地點');
   $('#fMachine').innerHTML = formOpts(data.machines, cur.machine ?? $('#fMachine').value, '請選擇機具');
   $('#qPerson').innerHTML = filterOpts(data.people, $('#qPerson').value);
-  $('#qSite').innerHTML = filterOpts(data.sites, $('#qSite').value);
   $('#qClient').innerHTML = filterOpts(data.clients, $('#qClient').value);
+  fillQuerySites();
   $('#qMachine').innerHTML = filterOpts(data.machines, $('#qMachine').value);
-  $('#bSite').innerHTML = formOpts(data.sites, $('#bSite').value, '請選擇地點');
-  $('#bClient').innerHTML = formOpts(data.clients, $('#bClient').value, '（無）');
+  const bc = $('#bClient').value;
+  $('#bClient').innerHTML = formOpts(data.clients, bc, '（無）');
+  $('#bSite').innerHTML = formOpts(sitesFor(bc), $('#bSite').value, '請選擇地點');
+}
+
+/** 查詢的工地選單：選了業主就只列他的子項目，以及舊紀錄中用過的工地 */
+function fillQuerySites() {
+  const client = $('#qClient').value, cur = $('#qSite').value;
+  const c = data.clients.find(x => x.name === client);
+  const names = data.sites.filter(s => !c || s.note === c.id || data.records.some(r => r.client === client && r.site === s.name)).map(s => s.name);
+  $('#qSite').innerHTML = '<option value="">全部</option>' + names.map(n => `<option value="${esc(n)}"${n === cur ? ' selected' : ''}>${esc(n)}</option>`).join('');
 }
 
 function updateHours() {
@@ -476,7 +547,8 @@ function setRange(which) {
 }
 
 function renderMasters() {
-  $('#masterCards').innerHTML = Object.entries(TYPES).map(([type, label]) => {
+  $('#masterCards').innerHTML = Object.entries(TYPES).filter(([t]) => t !== 'sites').map(([type, label]) => {
+    if (type === 'clients') return clientTree();
     const list = data[type];
     const noteLbl = NOTE_LABEL[type];
     const rows = list.map(x => {
@@ -497,6 +569,43 @@ function renderMasters() {
         ? `<table><thead><tr><th>名稱</th>${noteLbl ? `<th>${noteLbl}</th>` : ''}<th>狀態</th><th class="num">紀錄數</th><th></th></tr></thead><tbody>${rows}</tbody></table>`
         : '<div class="muted">尚無資料</div>'}</div></div>`;
   }).join('') + '<p class="muted" style="font-size:13px">停用後不會出現在登記的選單中，但舊紀錄保留。已有紀錄的項目不能刪除，只能停用。改名時，舊紀錄會一起更新。</p>';
+}
+
+function itemButtons(type, x) {
+  const b = (act, cls, text) => `<button class="btn ${cls} small" data-mact="${act}" data-type="${type}" data-id="${esc(x.id)}">${text}</button>`;
+  return b('edit', 'sec', '編輯') + ' ' + b('toggle', 'sec', x.active ? '停用' : '啟用') + ' ' + b('delete', 'danger', '刪除');
+}
+const usedCount = (type, x) => data.records.filter(r => r[FIELD[type]] === x.name).length;
+const statusTag = x => `<span class="tag ${x.active ? '' : 'off'}">${x.active ? '使用中' : '已停用'}</span>`;
+
+function siteRow(s) {
+  const p = parentOf(s);
+  const g = p ? undefined : guessParent(s);
+  const opts = '<option value="">未歸類</option>' + data.clients.map(c =>
+    `<option value="${esc(c.id)}"${p && p.id === c.id ? ' selected' : ''}>${esc(c.name)}</option>`).join('');
+  return `<div class="child${s.active ? '' : ' off'}"><span class="cname">${esc(s.name)} <span class="tip">${usedCount('sites', s)} 筆</span></span>
+    ${statusTag(s)}<select data-parent="${esc(s.id)}" aria-label="所屬業主">${opts}</select>
+    ${g ? `<button class="btn sec small" data-assign="${esc(s.id)}" data-to="${esc(g.id)}">歸到 ${esc(g.name)}</button>` : ''}
+    <span>${itemButtons('sites', s)}</span></div>`;
+}
+
+function clientTree() {
+  const groups = data.clients.map(c => {
+    const kids = data.sites.filter(s => s.note === c.id);
+    return `<div class="parent"><div class="phead${c.active ? '' : ' off'}"><span class="name">${esc(c.name)}</span>${statusTag(c)}
+        <span class="tip">${usedCount('clients', c)} 筆</span><span style="flex:1"></span><span>${itemButtons('clients', c)}</span></div>
+      <div class="children">${kids.map(siteRow).join('') || '<div class="tip">尚無工作地點</div>'}
+        <div class="addline"><input id="new-site-${esc(c.id)}" placeholder="新增 ${esc(c.name)} 的工作地點">
+        <button class="btn sec" data-mact="addsite" data-type="sites" data-id="${esc(c.id)}">新增地點</button></div></div></div>`;
+  }).join('');
+  const orphans = data.sites.filter(s => !parentOf(s));
+  return `<div class="card"><h2>業主（${data.clients.length}）／工作地點（${data.sites.length}）</h2>
+    <div class="addline"><input id="new-clients-name" placeholder="業主名稱">
+    <button class="btn" data-mact="add" data-type="clients">新增業主</button></div>
+    ${groups}
+    ${orphans.length ? `<div class="parent none"><div class="phead"><span class="name">未歸類的工作地點（${orphans.length}）</span></div>
+      <div class="tip">請用選單指定所屬業主；歸類前，每個業主底下都選得到。</div>
+      <div class="children">${orphans.map(siteRow).join('')}</div></div>` : ''}</div>`;
 }
 
 /* ---------- 工時紀錄操作 ---------- */
@@ -586,7 +695,15 @@ async function deleteRecord(id) {
 async function masterAction(act, type, id) {
   const label = TYPES[type];
   const cur = data[type].find(x => x.id === id);
-  if (act === 'add') {
+  if (act === 'addsite') {
+    const name = $(`#new-site-${id}`).value.trim();
+    if (!name) return toast('請輸入工作地點名稱');
+    if (data.sites.some(s => s.name === name)) return toast('已有同名的工作地點');
+    data = await api('addMaster', { type: 'sites', item: { name, note: id } });
+    const added = data.sites.find(s => s.name === name);
+    if (added && added.note !== id) await setParent(added.id, id);
+    toast(`已新增工作地點：${name}`);
+  } else if (act === 'add') {
     const name = $(`#new-${type}-name`).value.trim();
     const note = NOTE_LABEL[type] ? $(`#new-${type}-note`).value.trim() : '';
     if (!name) return toast(`請輸入${label}名稱`);
@@ -604,6 +721,7 @@ async function masterAction(act, type, id) {
     data = await api('updateMaster', { type, item: { ...cur, active: !cur.active } });
     toast(cur.active ? `已停用：${cur.name}` : `已啟用：${cur.name}`);
   } else if (act === 'delete') {
+    if (type === 'clients' && data.sites.some(s => s.note === id)) return toast('底下還有工作地點，請先移走或刪除');
     if (!confirm(`確定刪除${label}「${cur.name}」？`)) return;
     data = await api('deleteMaster', { type, id });
     toast('已刪除');
@@ -759,7 +877,10 @@ function batchCopyDay() {
   if (!src.length) return toast(`${d || '這天'} 沒有紀錄可以複製`);
   src.forEach(r => bRows.push(bNewRow({ person: r.person, machine: r.machine, start: r.start, end: r.end, note: r.note })));
   // 第 2 項還沒選時，帶入那天的業主和工地
-  if (!$('#bSite').value) { $('#bSite').value = src[0].site; $('#bClient').value = src[0].client || ''; }
+  if (!$('#bSite').value) {
+    $('#bClient').value = src[0].client || '';
+    $('#bSite').innerHTML = formOpts(sitesFor($('#bClient').value), src[0].site, '請選擇地點');
+  }
   const sites = new Set(src.map(r => r.site));
   renderBatchRows();
   toast(sites.size > 1 ? `已加入 ${src.length} 人。那天有 ${sites.size} 個工地，這次全部會用第 2 項的工地` : `已加入 ${src.length} 人，記得確認日期`);
@@ -876,6 +997,7 @@ document.addEventListener('click', e => {
   if (b.dataset.edit) return startEdit(b.dataset.edit);
   if (b.dataset.del) return run(() => deleteRecord(b.dataset.del));
   if (b.dataset.range) return setRange(b.dataset.range);
+  if (b.dataset.assign) return run(async () => { await setParent(b.dataset.assign, b.dataset.to); renderAll(); toast('已歸類'); });
   if (b.dataset.mact) return run(() => masterAction(b.dataset.mact, b.dataset.type, b.dataset.id));
   if (b.dataset.bact) return batchRowAction(b.dataset.bact, +b.dataset.i);
   if (b.dataset.pick) return batchPick(b.dataset.pick);
@@ -891,10 +1013,15 @@ $('#fTimeToggle').onclick = () => $('#fTimeFields').classList.contains('hidden')
 $('#exportBtn').onclick = exportExcel;
 ['#fStart', '#fEnd'].forEach(s => $(s).addEventListener('change', updateHours));
 $('#fDate').addEventListener('change', renderDayList);
-$('#fClient').addEventListener('change', () => { const s = lastSiteOf($('#fClient').value); if (s && !$('#fSite').value) $('#fSite').value = s; });
-$('#fSite').addEventListener('change', () => { const c = lastClientOf($('#fSite').value); if (c) $('#fClient').value = c; });
-$('#bClient').addEventListener('change', () => { const s = lastSiteOf($('#bClient').value); if (s && !$('#bSite').value) $('#bSite').value = s; });
-$('#bSite').addEventListener('change', () => { const c = lastClientOf($('#bSite').value); if (c) $('#bClient').value = c; });
+$('#fClient').addEventListener('change', () => onClientChange('#fClient', '#fSite'));
+$('#fSite').addEventListener('change', () => onSiteChange('#fClient', '#fSite'));
+$('#bClient').addEventListener('change', () => { onClientChange('#bClient', '#bSite'); updateBatchSummary(); });
+$('#bSite').addEventListener('change', () => { onSiteChange('#bClient', '#bSite'); updateBatchSummary(); });
+$('#qClient').addEventListener('change', fillQuerySites);
+$('#masterCards').addEventListener('change', e => {
+  const id = e.target.dataset.parent;
+  if (id) run(async () => { try { await setParent(id, e.target.value); toast('已更新所屬業主'); } finally { renderAll(); } });
+});
 ['#qFrom', '#qTo', '#qPerson', '#qClient', '#qSite', '#qMachine'].forEach(s => $(s).addEventListener('change', renderRecords));
 
 /* ---------- 啟動 ---------- */
