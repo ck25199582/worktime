@@ -129,10 +129,6 @@ tr.off td{color:#999}
         <h2 id="entryTitle">單獨登記</h2>
         <div class="grid">
           <div><label>日期</label><input type="date" id="fDate"></div>
-          <div><label>人員</label><select id="fPerson"></select></div>
-          <div><label>業主</label><select id="fClient"></select></div>
-          <div><label>工作地點</label><select id="fSite"></select></div>
-          <div><label>機具</label><select id="fMachine"></select></div>
           <div><label>工時</label><div class="hours"><span id="fHours">8</span> 小時</div></div>
         </div>
         <div style="margin-top:12px">
@@ -145,6 +141,12 @@ tr.off td{color:#999}
             <div><label>結束</label><select id="fEnd" class="t"></select></div>
           </div>
           <div class="muted" style="font-size:13px;margin-top:6px">預設 8 小時（08:00–17:00，已扣午休 12:00–13:00）。加班或提早下班才需要修改時間，以半小時為單位。</div>
+        </div>
+        <div class="grid" style="margin-top:12px">
+          <div><label>業主</label><select id="fClient"></select></div>
+          <div><label>工作地點</label><select id="fSite"></select></div>
+          <div><label>人員</label><select id="fPerson"></select></div>
+          <div><label>機具</label><select id="fMachine"></select></div>
         </div>
         <div style="margin-top:12px"><label>備註</label><input id="fNote"></div>
         <div class="row" style="margin-top:16px">
@@ -515,11 +517,16 @@ function updateHours() {
 
 function recordTable(rows, showDate) {
   if (!rows.length) return '<div class="muted">沒有紀錄</div>';
+  // 紀錄查詢（有日期欄）和單獨登記的當日清單，欄位順序不同
+  const hoursTime = ['<th class="num">工時</th><th>時間</th>', r => `<td class="num"><b>${r.hours}</b></td><td>${esc(r.start)}–${esc(r.end)}</td>`];
+  const who = ['<th>人員</th>', r => `<td>${esc(r.person)}</td>`];
+  const where = ['<th>業主</th><th>工作地點</th>', r => `<td>${esc(r.client)}</td><td>${esc(r.site)}</td>`];
+  const machine = ['<th>機具</th>', r => `<td>${esc(r.machine)}</td>`];
+  const cols = showDate ? [who, where, machine, hoursTime] : [hoursTime, where, who, machine];
   return '<table><thead><tr>' + (showDate ? '<th>日期</th>' : '') +
-    '<th>人員</th><th>業主</th><th>工作地點</th><th>機具</th><th class="num">工時</th><th>時間</th><th>備註</th><th></th></tr></thead><tbody>' +
+    cols.map(c => c[0]).join('') + '<th>備註</th><th></th></tr></thead><tbody>' +
     rows.map(r => '<tr>' + (showDate ? `<td>${esc(r.date)}</td>` : '') +
-      `<td>${esc(r.person)}</td><td>${esc(r.client)}</td><td>${esc(r.site)}</td><td>${esc(r.machine)}</td>` +
-      `<td class="num"><b>${r.hours}</b></td><td>${esc(r.start)}–${esc(r.end)}</td><td>${esc(r.note)}</td>` +
+      cols.map(c => c[1](r)).join('') + `<td>${esc(r.note)}</td>` +
       `<td><button class="btn sec small" data-edit="${esc(r.id)}">編輯</button> <button class="btn danger small" data-del="${esc(r.id)}">刪除</button></td></tr>`
     ).join('') + '</tbody></table>';
 }
