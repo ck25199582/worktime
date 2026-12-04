@@ -993,7 +993,12 @@ function exportExcel() {
   add(summary('client', '業主'), '依業主', [14, 8, 10]);
   add(summary('machine', '機具'), '依機具', [16, 8, 10]);
   add(summary('site', '工作地點'), '依地點', [18, 8, 10]);
-  XLSX.writeFile(wb, `工時紀錄_${from}_${to}.xlsx`);
+  const defaultName = `工時紀錄_${from}_${to}`;
+  const input = prompt('匯出檔名（可修改）', defaultName);
+  if (input === null) return; // 按取消就不匯出
+  // 移除檔名不允許的字元；使用者自己打了 .xlsx 也不會重複
+  const fileName = input.replace(/[\\/:*?"<>|]/g, '').trim().replace(/\.xlsx$/i, '').trim() || defaultName;
+  XLSX.writeFile(wb, `${fileName}.xlsx`);
 }
 
 /* ---------- 事件 ---------- */
