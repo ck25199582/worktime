@@ -115,6 +115,7 @@ tr.off td{color:#999}
           <div><label>日期</label><input type="date" id="fDate"></div>
           <div><label>人員</label><select id="fPerson"></select></div>
           <div><label>工作地點</label><select id="fSite"></select></div>
+          <div><label>業主</label><select id="fClient"></select></div>
           <div><label>機具</label><select id="fMachine"></select></div>
           <div><label>工時</label><div class="hours"><span id="fHours">8</span> 小時</div></div>
         </div>
@@ -160,13 +161,14 @@ tr.off td{color:#999}
       </div>
 
       <div class="card">
-        <h2>2. 預設工作地點</h2>
+        <h2>2. 預設工作地點、業主</h2>
         <div class="grid">
           <div><label>工作地點</label><select id="bSite"></select></div>
+          <div><label>業主</label><select id="bClient"></select></div>
         </div>
         <div class="row" style="margin-top:12px">
           <button class="btn sec small" id="bApplyDefaults">套用到下方所有列</button>
-          <span class="muted" style="font-size:13px">新增的列會自動帶入這個地點，時間預設為標準班 08:00–17:00（8 小時）</span>
+          <span class="muted" style="font-size:13px">新增的列會自動帶入這裡的地點和業主，時間預設為標準班 08:00–17:00（8 小時）</span>
         </div>
       </div>
 
@@ -198,6 +200,7 @@ tr.off td{color:#999}
           <div><label>起日</label><input type="date" id="qFrom"></div>
           <div><label>迄日</label><input type="date" id="qTo"></div>
           <div><label>人員</label><select id="qPerson"></select></div>
+          <div><label>業主</label><select id="qClient"></select></div>
           <div><label>工作地點</label><select id="qSite"></select></div>
           <div><label>機具</label><select id="qMachine"></select></div>
         </div>
@@ -225,8 +228,8 @@ tr.off td{color:#999}
 // 如果不想每台裝置都輸入後端網址，可以把網址填在這裡
 const DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbx7bqLdNWOEu1boJ9u7asGqbbLoLaP3c1yXQRh5LeXt4TkAWyJh8koap2tpA-giCwA9/exec';
 
-const TYPES = { people: '人員', sites: '工作地點', machines: '機具' };
-const FIELD = { people: 'person', sites: 'site', machines: 'machine' };
+const TYPES = { people: '人員', clients: '業主', sites: '工作地點', machines: '機具' };
+const FIELD = { people: 'person', clients: 'client', sites: 'site', machines: 'machine' };
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -242,7 +245,7 @@ const store = {
 };
 
 let API_URL = '', PASSWORD = '';
-let data = { people: [], sites: [], machines: [], records: [] };
+let data = { people: [], clients: [], sites: [], machines: [], records: [] };
 let editingId = null;
 
 /* ---------- 共用 ---------- */
@@ -325,6 +328,12 @@ function setFormTime(start, end, open) {
   updateHours();
 }
 
+/** 這個工地最近一次登記的業主，用來自動帶入 */
+function lastClientOf(site) {
+  const r = data.records.filter(x => x.site === site && x.client).sort(byTime).pop();
+  return r ? r.client : '';
+}
+
 /* ---------- 登入 ---------- */
 
 function showLogin() {
@@ -352,7 +361,7 @@ async function login() {
 function logout() {
   store.del('wt_pw');
   PASSWORD = '';
-  data = { people: [], sites: [], machines: [], records: [] };
+  data = { people: [], clients: [], sites: [], machines: [], records: [] };
   showLogin();
 }
 
@@ -404,11 +413,14 @@ function fillSelects(cur = {}) {
   };
   $('#fPerson').innerHTML = formOpts(data.people, cur.person ?? $('#fPerson').value, '請選擇人員');
   $('#fSite').innerHTML = formOpts(data.sites, cur.site ?? $('#fSite').value, '請選擇地點');
+  $('#fClient').innerHTML = formOpts(data.clients, cur.client ?? $('#fClient').value, '（無）');
   $('#fMachine').innerHTML = formOpts(data.machines, cur.machine ?? $('#fMachine').value, '請選擇機具');
   $('#qPerson').innerHTML = filterOpts(data.people, $('#qPerson').value);
   $('#qSite').innerHTML = filterOpts(data.sites, $('#qSite').value);
+  $('#qClient').innerHTML = filterOpts(data.clients, $('#qClient').value);
   $('#qMachine').innerHTML = filterOpts(data.machines, $('#qMachine').value);
   $('#bSite').innerHTML = formOpts(data.sites, $('#bSite').value, '請選擇地點');
+  $('#bClient').innerHTML = formOpts(data.clients, $('#bClient').value, '（無）');
 }
 
 function updateHours() {
@@ -419,9 +431,9 @@ function updateHours() {
 function recordTable(rows, showDate) {
   if (!rows.length) return '<div class="muted">沒有紀錄</div>';
   return '<table><thead><tr>' + (showDate ? '<th>日期</th>' : '') +
-    '<th>人員</th><th>工作地點</th><th>機具</th><th>時間</th><th class="num">工時</th><th>備註</th><th></th></tr></thead><tbody>' +
+    '<th>人員</th><th>業主</th><th>工作地點</th><th>機具</th><th>時間</th><th class="num">工時</th><th>備註</th><th></th></tr></thead><tbody>' +
     rows.map(r => '<tr>' + (showDate ? `<td>${esc(r.date)}</td>` : '') +
-      `<td>${esc(r.person)}</td><td>${esc(r.site)}</td><td>${esc(r.machine)}</td>` +
+      `<td>${esc(r.person)}</td><td>${esc(r.client)}</td><td>${esc(r.site)}</td><td>${esc(r.machine)}</td>` +
       `<td>${esc(r.start)}–${esc(r.end)}</td><td class="num"><b>${r.hours}</b></td><td>${esc(r.note)}</td>` +
       `<td><button class="btn sec small" data-edit="${esc(r.id)}">編輯</button> <button class="btn danger small" data-del="${esc(r.id)}">刪除</button></td></tr>`
     ).join('') + '</tbody></table>';
@@ -435,8 +447,8 @@ function renderDayList() {
 }
 
 function filtered() {
-  const f = $('#qFrom').value, t = $('#qTo').value, p = $('#qPerson').value, s = $('#qSite').value, m = $('#qMachine').value;
-  return data.records.filter(r => (!f || r.date >= f) && (!t || r.date <= t) && (!p || r.person === p) && (!s || r.site === s) && (!m || r.machine === m));
+  const f = $('#qFrom').value, t = $('#qTo').value, p = $('#qPerson').value, s = $('#qSite').value, m = $('#qMachine').value, c = $('#qClient').value;
+  return data.records.filter(r => (!f || r.date >= f) && (!t || r.date <= t) && (!p || r.person === p) && (!s || r.site === s) && (!m || r.machine === m) && (!c || r.client === c));
 }
 
 function renderRecords() {
@@ -484,6 +496,7 @@ function readForm() {
     date: $('#fDate').value,
     person: $('#fPerson').value,
     site: $('#fSite').value,
+    client: $('#fClient').value,
     machine: $('#fMachine').value,
     start: $('#fStart').value,
     end: $('#fEnd').value,
@@ -595,7 +608,7 @@ const MAX_BATCH = 500;
 let bRows = [];
 
 const fmtDay = d => `${d.slice(5).replace('-', '/')}(${WD[new Date(d + 'T00:00:00').getDay()]})`;
-const bDefaults = () => ({ site: $('#bSite').value, start: STD.start, end: STD.end });
+const bDefaults = () => ({ site: $('#bSite').value, client: $('#bClient').value, start: STD.start, end: STD.end });
 const bNewRow = (over = {}) => ({ person: '', machine: '', note: '', ...bDefaults(), ...over });
 const overlaps = (a, b) => { const x = span(a.start, a.end), y = span(b.start, b.end); return x && y && x[0] < y[1] && y[0] < x[1]; };
 
@@ -622,13 +635,14 @@ function renderBatchRows() {
     $('#bRows').innerHTML = '<div class="muted">還沒有資料，請按「新增一列」、「加入所有人員」或「複製那天的紀錄」。</div>';
     return updateBatchSummary();
   }
-  $('#bRows').innerHTML = '<table class="btable"><thead><tr><th>#</th><th>人員</th><th>機具</th><th>工作地點</th><th>時間</th><th class="num">工時</th><th>備註</th><th></th></tr></thead><tbody>' +
+  $('#bRows').innerHTML = '<table class="btable"><thead><tr><th>#</th><th>人員</th><th>機具</th><th>工作地點</th><th>業主</th><th>時間</th><th class="num">工時</th><th>備註</th><th></th></tr></thead><tbody>' +
     bRows.map((r, i) => {
       const h = calcHours(r.start, r.end);
       return `<tr data-i="${i}"><td class="muted idx">第 ${i + 1} 列</td>` +
         `<td data-label="人員"><select data-k="person">${formOpts(data.people, r.person, '選人員')}</select></td>` +
         `<td data-label="機具"><select data-k="machine">${formOpts(data.machines, r.machine, '選機具')}</select></td>` +
         `<td data-label="工作地點"><select data-k="site">${formOpts(data.sites, r.site, '選地點')}</select></td>` +
+        `<td data-label="業主"><select data-k="client">${formOpts(data.clients, r.client, '（無）')}</select></td>` +
         `<td class="timecell" data-label="時間">${r.open || !isStd(r)
           ? `<span class="tsel"><select class="t" data-k="start">${timeOpts(r.start)}</select>–<select class="t" data-k="end">${timeOpts(r.end)}</select></span><button class="btn sec small" data-bact="std" data-i="${i}">恢復 8H</button>`
           : `<span class="muted">標準 08:00–17:00</span><button class="btn sec small" data-bact="time" data-i="${i}">修改時間</button>`}</td>` +
@@ -656,7 +670,7 @@ function buildBatch() {
   if (errors.length) return { records, errors, warnings, dates };
 
   dates.forEach(d => bRows.forEach(r => records.push({
-    date: d, person: r.person, site: r.site, machine: r.machine,
+    date: d, person: r.person, site: r.site, client: r.client || '', machine: r.machine,
     start: r.start, end: r.end, note: (r.note || '').trim()
   })));
   if (records.length > MAX_BATCH) errors.push(`一次最多 ${MAX_BATCH} 筆，目前 ${records.length} 筆，請縮短日期區間或分批儲存`);
@@ -716,7 +730,7 @@ function batchCopyDay() {
   const d = $('#bCopyDate').value;
   const src = data.records.filter(r => r.date === d).sort(byTime);
   if (!src.length) return toast(`${d || '這天'} 沒有紀錄可以複製`);
-  src.forEach(r => bRows.push({ person: r.person, machine: r.machine, site: r.site, start: r.start, end: r.end, note: r.note }));
+  src.forEach(r => bRows.push({ person: r.person, machine: r.machine, site: r.site, client: r.client, start: r.start, end: r.end, note: r.note }));
   renderBatchRows();
   toast(`已加入 ${src.length} 列，記得確認上方的日期`);
 }
@@ -756,6 +770,10 @@ function initBatch() {
     if (!tr || !k) return;
     const r = bRows[+tr.dataset.i];
     r[k] = e.target.value;
+    if (k === 'site' && e.type === 'change') {
+      const c = lastClientOf(r.site);
+      if (c && !r.client) { r.client = c; tr.querySelector('[data-k=client]').value = c; }
+    }
     const h = calcHours(r.start, r.end);
     tr.querySelector('[data-h]').textContent = h == null ? '-' : h;
     updateBatchSummary();
@@ -769,11 +787,11 @@ function initBatch() {
   $('#bClear').onclick = () => { if (bRows.length && confirm('確定清空表格？')) { bRows = []; renderBatchRows(); } };
   $('#bApplyDefaults').onclick = () => {
     if (!bRows.length) return toast('表格裡還沒有資料');
-    const site = $('#bSite').value;
+    const site = $('#bSite').value, client = $('#bClient').value;
     if (!site) return toast('請先選擇工作地點');
-    bRows.forEach(r => { r.site = site; });
+    bRows.forEach(r => { r.site = site; r.client = client; });
     renderBatchRows();
-    toast('已把工作地點套用到所有列');
+    toast('已把工作地點和業主套用到所有列');
   };
   $('#bSaveBtn').onclick = () => run(saveBatch);
 }
@@ -788,18 +806,28 @@ function exportExcel() {
   const to = $('#qTo').value || rows[rows.length - 1].date;
   const total = sumHours(rows);
 
-  const detail = rows.map(r => ({
-    '日期': r.date, '人員': r.person, '工作地點': r.site, '機具': r.machine,
-    '開始': r.start, '結束': r.end, '工時': r.hours, '備註': r.note
+  // 跟原本的登記表一樣分成「怪手」與「租工」兩張
+  const NO_MACHINE = '無（粗工）';
+  const vendor = name => (data.machines.find(m => m.name === name) || {}).note || '';
+  const digger = rows.filter(r => r.machine !== NO_MACHINE);
+  const labor = rows.filter(r => r.machine === NO_MACHINE);
+  const diggerSheet = digger.map(r => ({
+    '日期': r.date, '業主': r.client, '工地': r.site, '車型': r.machine, '車型備註': vendor(r.machine),
+    '司機': r.person, '開始': r.start, '結束': r.end, '工時': r.hours, '備註': r.note
   }));
-  detail.push({ '日期': '合計', '工時': total });
+  if (digger.length) diggerSheet.push({ '日期': '合計', '工時': sumHours(digger) });
+  const laborSheet = labor.map(r => ({
+    '日期': r.date, '粗工': r.person, '業主': r.client, '工地': r.site, '開始': r.start, '結束': r.end, '工時': r.hours, '備註': r.note
+  }));
+  if (labor.length) laborSheet.push({ '日期': '合計', '工時': sumHours(labor) });
 
   const summary = (field, label) => {
     const map = new Map();
     rows.forEach(r => {
-      const g = map.get(r[field]) || { n: 0, h: 0 };
+      const key = r[field] || '（無）';
+      const g = map.get(key) || { n: 0, h: 0 };
       g.n++; g.h += Number(r.hours) || 0;
-      map.set(r[field], g);
+      map.set(key, g);
     });
     const out = [...map.entries()].map(([k, g]) => ({ [label]: k, '筆數': g.n, '總工時': round2(g.h) }));
     out.push({ [label]: '合計', '筆數': rows.length, '總工時': total });
@@ -812,8 +840,10 @@ function exportExcel() {
     ws['!cols'] = widths.map(w => ({ wch: w }));
     XLSX.utils.book_append_sheet(wb, ws, name);
   };
-  add(detail, '明細', [12, 10, 16, 14, 8, 8, 8, 24]);
+  if (digger.length) add(diggerSheet, '怪手', [12, 10, 16, 10, 10, 10, 8, 8, 8, 20]);
+  if (labor.length) add(laborSheet, '租工', [12, 10, 10, 16, 8, 8, 8, 20]);
   add(summary('person', '人員'), '依人員', [14, 8, 10]);
+  add(summary('client', '業主'), '依業主', [14, 8, 10]);
   add(summary('machine', '機具'), '依機具', [16, 8, 10]);
   add(summary('site', '工作地點'), '依地點', [18, 8, 10]);
   XLSX.writeFile(wb, `工時紀錄_${from}_${to}.xlsx`);
@@ -842,7 +872,9 @@ $('#fTimeToggle').onclick = () => $('#fTimeFields').classList.contains('hidden')
 $('#exportBtn').onclick = exportExcel;
 ['#fStart', '#fEnd'].forEach(s => $(s).addEventListener('change', updateHours));
 $('#fDate').addEventListener('change', renderDayList);
-['#qFrom', '#qTo', '#qPerson', '#qSite', '#qMachine'].forEach(s => $(s).addEventListener('change', renderRecords));
+$('#fSite').addEventListener('change', () => { const c = lastClientOf($('#fSite').value); if (c) $('#fClient').value = c; });
+$('#bSite').addEventListener('change', () => { const c = lastClientOf($('#bSite').value); if (c) $('#bClient').value = c; });
+['#qFrom', '#qTo', '#qPerson', '#qClient', '#qSite', '#qMachine'].forEach(s => $(s).addEventListener('change', renderRecords));
 
 /* ---------- 啟動 ---------- */
 
