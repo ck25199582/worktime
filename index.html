@@ -328,6 +328,10 @@ function calcHours(start, end) {
   return m > 0 ? round2(m / 60) : null;
 }
 
+// 「無（粗工）」不是實體機具，可以多人同時登記；其他機具同一時段只能一筆
+const NO_MACHINE = '無（粗工）';
+const sameMachine = (a, b) => a.machine !== NO_MACHINE && a.machine === b.machine;
+
 const STD = { start: '08:00', end: '17:00' }; // 標準班 = 8 小時
 const isStd = r => r.start === STD.start && r.end === STD.end;
 
@@ -633,13 +637,18 @@ async function saveRecord() {
 
   const mine = span(r.start, r.end);
   const clash = data.records.filter(x => x.id !== editingId && x.date === r.date &&
-    (x.person === r.person || x.machine === r.machine) && (() => {
+    (x.person === r.person || sameMachine(x, r)) && (() => {
       const o = span(x.start, x.end);
       return o && mine[0] < o[1] && o[0] < mine[1];
     })());
+  const busy = clash.filter(x => sameMachine(x, r));
+  if (busy.length) {
+    alert(`無法儲存：機具「${r.machine}」這個時段已經登記\n` + busy.map(x => `・${x.person} ${x.start}–${x.end}`).join('\n'));
+    return;
+  }
   if (clash.length) {
     const msg = clash.map(x => `・${x.person} / ${x.machine} ${x.start}–${x.end}`).join('\n');
-    if (!confirm(`這個時段和以下紀錄重疊（同一人或同一台機具）：\n${msg}\n\n仍要儲存嗎？`)) return;
+    if (!confirm(`這個時段和以下紀錄重疊（同一人）：\n${msg}\n\n仍要儲存嗎？`)) return;
   }
 
   const wasEditing = !!editingId;
@@ -814,16 +823,16 @@ function buildBatch() {
   if (records.length > MAX_BATCH) errors.push(`一次最多 ${MAX_BATCH} 筆，目前 ${records.length} 筆，請縮短日期區間或分批儲存`);
 
   const tag = x => `${x.person} / ${x.machine} ${x.start}–${x.end}`;
+  // 機具重疊列為錯誤（不能儲存），同一人重疊只提醒
+  const check = (r, x, label) => {
+    if (x.date !== r.date || !overlaps(x, r)) return;
+    const text = `${fmtDay(r.date)} ${tag(r)}　和${label}的 ${tag(x)} 重疊`;
+    if (sameMachine(x, r)) errors.push('機具重複：' + text);
+    else if (x.person === r.person) warnings.push(text);
+  };
   records.forEach((r, i) => {
-    data.records.forEach(x => {
-      if (x.date === r.date && (x.person === r.person || x.machine === r.machine) && overlaps(x, r))
-        warnings.push(`${fmtDay(r.date)} ${tag(r)}　和已登記的 ${tag(x)} 重疊`);
-    });
-    for (let j = 0; j < i; j++) {
-      const x = records[j];
-      if (x.date === r.date && (x.person === r.person || x.machine === r.machine) && overlaps(x, r))
-        warnings.push(`${fmtDay(r.date)} ${tag(r)}　和本次的 ${tag(x)} 重疊`);
-    }
+    data.records.forEach(x => check(r, x, '已登記'));
+    for (let j = 0; j < i; j++) check(r, records[j], '本次');
   });
   return { records, errors, warnings, dates };
 }
@@ -839,11 +848,11 @@ function updateBatchSummary() {
     ? `將建立 <b>${records.length}</b> 筆紀錄（${dates.length} 天 × ${bRows.length} 人），共 <b>${sumHours(records.map(r => ({ hours: calcHours(r.start, r.end) })))}</b> 小時` +
       `<div class="tip">${esc($('#bClient').value || '（無業主）')}／${esc($('#bSite').value)}</div>`
     : '尚未完成，請依提示補齊';
-  $('#bErrors').innerHTML = okErrors.map(e => '・' + esc(e)).join('<br>');
+  $('#bErrors').innerHTML = okErrors.slice(0, 10).map(e => '・' + esc(e)).join('<br>') + (okErrors.length > 10 ? `<br>…還有 ${okErrors.length - 10} 個` : '');
   const w = $('#bWarnings');
   w.classList.toggle('hidden', !warnings.length);
   w.innerHTML = warnings.length
-    ? `<b>⚠ 有 ${warnings.length} 個時段重疊（同一人或同一台機具）</b><br>` + warnings.slice(0, 10).map(x => '・' + esc(x)).join('<br>') + (warnings.length > 10 ? `<br>…還有 ${warnings.length - 10} 個` : '')
+    ? `<b>⚠ 有 ${warnings.length} 個時段重疊（同一人）</b><br>` + warnings.slice(0, 10).map(x => '・' + esc(x)).join('<br>') + (warnings.length > 10 ? `<br>…還有 ${warnings.length - 10} 個` : '')
     : '';
   $('#bSaveBtn').disabled = !records.length || errors.length > 0;
   $('#bSaveBtn').style.opacity = $('#bSaveBtn').disabled ? .5 : 1;
@@ -945,7 +954,6 @@ function exportExcel() {
   const total = sumHours(rows);
 
   // 跟原本的登記表一樣分成「怪手」與「租工」兩張
-  const NO_MACHINE = '無（粗工）';
   const vendor = name => (data.machines.find(m => m.name === name) || {}).note || '';
   const digger = rows.filter(r => r.machine !== NO_MACHINE);
   const labor = rows.filter(r => r.machine === NO_MACHINE);
