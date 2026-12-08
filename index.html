@@ -1207,11 +1207,12 @@ function exportExcel() {
     '日期': r.date, '業主': r.client, '工地': r.site, '車型': r.machine, '車型備註': vendor(r.machine),
     '司機': r.person, '工時': r.hours, '開始': r.start, '結束': r.end, '備註': r.note
   }));
-  if (digger.length) diggerSheet.push({ '日期': '合計', '工時': sumHours(digger) });
+  // 合計前留一排空白，比較好看
+  if (digger.length) diggerSheet.push({}, { '日期': '合計', '工時': sumHours(digger) });
   const laborSheet = labor.map(r => ({
     '日期': r.date, '粗工': r.person, '業主': r.client, '工地': r.site, '工時': r.hours, '開始': r.start, '結束': r.end, '備註': r.note
   }));
-  if (labor.length) laborSheet.push({ '日期': '合計', '工時': sumHours(labor) });
+  if (labor.length) laborSheet.push({}, { '日期': '合計', '工時': sumHours(labor) });
 
   const summary = (field, label) => {
     const map = new Map();
@@ -1222,7 +1223,7 @@ function exportExcel() {
       map.set(key, g);
     });
     const out = [...map.entries()].map(([k, g]) => ({ [label]: k, '筆數': g.n, '總工時': round2(g.h) }));
-    out.push({ [label]: '合計', '筆數': rows.length, '總工時': total });
+    out.push({}, { [label]: '合計', '筆數': rows.length, '總工時': total });
     return out;
   };
 
