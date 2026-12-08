@@ -56,15 +56,18 @@ tr.off td{color:#999}
 @media(min-width:600px){.sheet{align-items:center}.sheet-in{border-radius:14px}}
 .sheet-hd{display:flex;align-items:center;margin-bottom:8px}.sheet-hd b{flex:1;font-size:17px}
 .sheet-hd .x{border:0;background:none;font-size:20px;cursor:pointer;color:var(--muted)}
-#tsBox{position:fixed;left:-10000px;top:0;width:794px;background:#fff;color:#000;padding:28px 30px;font-size:14px;font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif}
-#tsBox .co{text-align:center;font-size:22px;font-weight:700;margin-bottom:6px}
-#tsBox .title{text-align:center;font-size:20px;font-weight:700;border-top:2px solid #000;border-bottom:1px solid #000;margin:8px 0 6px;padding:4px 0;letter-spacing:6px}
-#tsBox .two{display:flex;justify-content:space-between;line-height:1.8}
-#tsBox table{width:100%;border-collapse:collapse;margin-top:6px}
-#tsBox th,#tsBox td{border:1px solid #000;padding:6px;text-align:left}
-#tsBox th{text-align:center;background:#f2f2f2}
-#tsBox td.c{text-align:center}#tsBox td.n{text-align:right}
-#tsBox tr.tot td{font-weight:700}
+#tsBox{position:fixed;left:-10000px;top:0;width:794px;background:#fff;color:#1f2328;padding:40px 56px;font-size:15px;font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif}
+#tsBox .co{text-align:center;font-size:24px;font-weight:700;letter-spacing:4px;color:#2f4b8f}
+#tsBox .title{text-align:center;font-size:20px;font-weight:700;letter-spacing:12px;margin:10px auto 14px;padding:6px 0 8px;border-top:2px solid #2f4b8f;border-bottom:2px solid #2f4b8f}
+#tsBox .info{display:flex;justify-content:center;gap:40px;margin-bottom:14px;font-size:15px}
+#tsBox .info b{color:#6b7280;font-weight:400;margin-right:6px}
+#tsBox table{width:100%;border-collapse:collapse;table-layout:fixed}
+#tsBox th,#tsBox td{border:1px solid #9aa3b2;height:34px;padding:4px 8px;text-align:center;vertical-align:middle;word-break:break-all}
+#tsBox th{background:#2f4b8f;color:#fff;font-weight:600;letter-spacing:2px;border-color:#2f4b8f}
+#tsBox tbody tr:nth-child(even) td{background:#f5f7fb}
+#tsBox tr.tot td{font-weight:700;background:#e6eef9!important;border-top:2px solid #2f4b8f}
+#tsBox tr.tot + tr.tot td{border-top:1px solid #9aa3b2}
+#tsBox .foot{text-align:right;color:#6b7280;font-size:12px;margin-top:10px}
 #loading{position:fixed;inset:0;background:rgba(255,255,255,.55);display:none;align-items:center;justify-content:center;z-index:50}
 #loading div{background:#222;color:#fff;padding:10px 18px;border-radius:8px}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:8px;display:none;z-index:60;max-width:90%}
@@ -1231,6 +1234,7 @@ const TENDER = '標案';
 const isTender = client => !!client && data.clients.some(c => c.name === client && c.note === TENDER);
 const placeOf = r => isTender(r.client) ? r.client : (r.site || r.client);
 const CO_NAME = '正國機械工程有限公司';
+const slash = d => String(d || '').replace(/-/g, '/');
 
 function loadJs(src) {
   return new Promise((ok, fail) => {
@@ -1280,12 +1284,15 @@ async function timesheetPdf() {
     await loadJs('vendor/html2canvas.min.js');
     await loadJs('vendor/jspdf.umd.min.js');
     box = document.createElement('div'); box.id = 'tsBox';
+    const who = $('#tsTo').value.trim();
     box.innerHTML = `<div class="keep"><div class="co">${esc(CO_NAME)}</div><div class="title">工時表</div>
-      <div class="two"><span>${$('#tsTo').value.trim() ? '對象：' + esc($('#tsTo').value.trim()) : ''}</span><span>期間：${esc($('#tsFrom').value)} ～ ${esc($('#tsEnd').value)}</span></div></div>
-      <table><thead><tr><th style="width:15%">日期</th><th style="width:10%">工時</th><th style="width:30%">地點</th><th style="width:15%">金額</th><th>備註</th></tr></thead><tbody>
-      ${rows.map(r => `<tr><td class="c">${esc(r.date)}</td><td class="n">${r.hours}</td><td>${esc(placeOf(r))}</td><td></td><td>${esc(r.note)}</td></tr>`).join('')}
-      <tr class="tot"><td class="c">小計</td><td class="n">${sumHours(rows)}</td><td></td><td></td><td></td></tr>
-      <tr class="tot"><td class="c">總計</td><td></td><td></td><td></td><td></td></tr></tbody></table>`;
+      <div class="info">${who ? `<span><b>對象</b>${esc(who)}</span>` : ''}<span><b>期間</b>${esc(slash($('#tsFrom').value))} ～ ${esc(slash($('#tsEnd').value))}</span></div></div>
+      <table><colgroup><col style="width:19%"><col style="width:11%"><col style="width:28%"><col style="width:16%"><col></colgroup>
+      <thead><tr><th>日期</th><th>工時</th><th>地點</th><th>金額</th><th>備註</th></tr></thead><tbody>
+      ${rows.map(r => `<tr><td>${esc(slash(r.date))}</td><td>${r.hours}</td><td>${esc(placeOf(r))}</td><td></td><td>${esc(r.note)}</td></tr>`).join('')}
+      <tr class="tot"><td>小計</td><td>${sumHours(rows)}</td><td></td><td></td><td></td></tr>
+      <tr class="tot"><td>總計</td><td></td><td></td><td></td><td></td></tr></tbody></table>
+      <div class="foot keep">製表日期：${slash(ymd(new Date()))}</div>`;
     document.body.appendChild(box);
     const scale = 2;
     const canvas = await html2canvas(box, { scale, backgroundColor: '#ffffff', logging: false });
@@ -1313,22 +1320,41 @@ async function timesheetPdf() {
   }
 }
 
-function timesheetXlsx() {
-  if (typeof XLSX === 'undefined') return toast('Excel 元件載入失敗，請重新整理頁面');
+async function timesheetXlsx() {
   const rows = tsRows();
   if (!rows.length) return toast('這段期間沒有紀錄');
+  await loadJs('vendor/xlsx-style.min.js'); // 可設定置中、框線、底色的 Excel 元件
   const to = $('#tsTo').value.trim();
+  const info = [to ? '對象：' + to : '', '期間：' + slash($('#tsFrom').value) + ' ～ ' + slash($('#tsEnd').value)].filter(Boolean).join('　　');
   const aoa = [
-    [CO_NAME], ['工時表'],
-    [(to ? '對象：' + to : ''), '', '', '期間：' + $('#tsFrom').value + ' ～ ' + $('#tsEnd').value],
+    [CO_NAME, '', '', '', ''], ['工 時 表', '', '', '', ''], [info, '', '', '', ''],
     ['日期', '工時', '地點', '金額', '備註'],
-    ...rows.map(r => [r.date, r.hours, placeOf(r), '', r.note]),
+    ...rows.map(r => [slash(r.date), r.hours, placeOf(r), '', r.note]),
     ['小計', sumHours(rows), '', '', ''],
     ['總計', '', '', '', '']
   ];
   const ws = XLSX.utils.aoa_to_sheet(aoa);
-  ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 4 } }, { s: { r: 1, c: 0 }, e: { r: 1, c: 4 } }, { s: { r: 2, c: 0 }, e: { r: 2, c: 2 } }, { s: { r: 2, c: 3 }, e: { r: 2, c: 4 } }];
-  ws['!cols'] = [{ wch: 12 }, { wch: 8 }, { wch: 20 }, { wch: 12 }, { wch: 24 }];
+  const BLUE = '2F4B8F', line = { style: 'thin', color: { rgb: '9AA3B2' } };
+  const border = { top: line, bottom: line, left: line, right: line };
+  const center = { horizontal: 'center', vertical: 'center', wrapText: true };
+  const font = { name: '微軟正黑體', sz: 12 };
+  const last = aoa.length - 1;
+  aoa.forEach((row, r) => row.forEach((_, c) => {
+    const ref = XLSX.utils.encode_cell({ r, c });
+    if (!ws[ref]) ws[ref] = { t: 's', v: '' };
+    let st = { font, alignment: center };
+    if (r === 0) st = { font: { ...font, sz: 18, bold: true, color: { rgb: BLUE } }, alignment: center };
+    else if (r === 1) st = { font: { ...font, sz: 15, bold: true }, alignment: center, border: { top: { style: 'medium', color: { rgb: BLUE } }, bottom: { style: 'medium', color: { rgb: BLUE } } } };
+    else if (r === 2) st = { font: { ...font, sz: 11 }, alignment: center };
+    else if (r === 3) st = { font: { ...font, bold: true, color: { rgb: 'FFFFFF' } }, fill: { fgColor: { rgb: BLUE } }, alignment: center, border };
+    else if (r >= last - 1) st = { font: { ...font, bold: true }, fill: { fgColor: { rgb: 'E6EEF9' } }, alignment: center, border };
+    else st = { font, alignment: center, border, ...(r % 2 ? {} : { fill: { fgColor: { rgb: 'F5F7FB' } } }) };
+    ws[ref].s = st;
+  }));
+  ws['!merges'] = [0, 1, 2].map(r => ({ s: { r, c: 0 }, e: { r, c: 4 } }));
+  ws['!cols'] = [{ wch: 14 }, { wch: 9 }, { wch: 22 }, { wch: 13 }, { wch: 26 }];
+  ws['!rows'] = aoa.map((_, r) => ({ hpt: r === 0 ? 30 : r === 1 ? 26 : 22 }));
+  ws['!margins'] = { left: 0.5, right: 0.5, top: 0.6, bottom: 0.6, header: 0.3, footer: 0.3 };
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, '工時表');
   const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
