@@ -1284,6 +1284,7 @@ async function timesheetPdf() {
       <div class="two"><span>${$('#tsTo').value.trim() ? '對象：' + esc($('#tsTo').value.trim()) : ''}</span><span>期間：${esc($('#tsFrom').value)} ～ ${esc($('#tsEnd').value)}</span></div></div>
       <table><thead><tr><th style="width:15%">日期</th><th style="width:10%">工時</th><th style="width:30%">地點</th><th style="width:15%">金額</th><th>備註</th></tr></thead><tbody>
       ${rows.map(r => `<tr><td class="c">${esc(r.date)}</td><td class="n">${r.hours}</td><td>${esc(placeOf(r))}</td><td></td><td>${esc(r.note)}</td></tr>`).join('')}
+      <tr><td>&nbsp;</td><td></td><td></td><td></td><td></td></tr>
       <tr class="tot"><td class="c">小計</td><td class="n">${sumHours(rows)}</td><td></td><td></td><td></td></tr>
       <tr class="tot"><td class="c">總計</td><td></td><td></td><td></td><td></td></tr></tbody></table>`;
     document.body.appendChild(box);
@@ -1323,6 +1324,7 @@ function timesheetXlsx() {
     [(to ? '對象：' + to : ''), '', '', '期間：' + $('#tsFrom').value + ' ～ ' + $('#tsEnd').value],
     ['日期', '工時', '地點', '金額', '備註'],
     ...rows.map(r => [r.date, r.hours, placeOf(r), '', r.note]),
+    ['', '', '', '', ''],
     ['小計', sumHours(rows), '', '', ''],
     ['總計', '', '', '', '']
   ];
