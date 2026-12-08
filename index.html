@@ -67,6 +67,9 @@ tr.off td{color:#999}
 #tsBox tbody tr:nth-child(even) td{background:#f5f7fb}
 #tsBox tr.tot td{font-weight:700;background:#e6eef9!important;border-top:2px solid #2f4b8f}
 #tsBox tr.tot + tr.tot td{border-top:1px solid #9aa3b2}
+#tsBox.wide{width:1123px;padding:36px 48px;font-size:14px}
+#tsBox.wide th,#tsBox.wide td{height:30px}
+#tsBox h3{font-size:16px;margin:22px 0 6px;color:#2f4b8f}
 #tsBox .foot{text-align:right;color:#6b7280;font-size:12px;margin-top:10px}
 #tsPvImgs img{display:block;width:100%;background:#fff;margin:0 auto 8px;box-shadow:0 1px 4px rgba(0,0,0,.2)}
 #tsPreview{z-index:45}
@@ -278,7 +281,7 @@ tr.off td{color:#999}
           <button class="btn sec small" data-range="last">上月</button>
           <span style="flex:1"></span>
           <button class="btn sec" id="tsBtn">產生工時表</button>
-          <button class="btn" id="exportBtn">匯出 Excel</button>
+          <button class="btn" id="exportBtn">匯出總表</button>
         </div>
       </div>
       <div class="card">
@@ -302,6 +305,14 @@ tr.off td{color:#999}
     </div>
     <p class="tip" style="margin:10px 0">欄位：日期、工時、地點、金額（留空）、備註。地點：業主若設為「標案」就寫業主名稱，否則寫工作地點（在「資料管理」設定）。最底下有小計工時，總計留空。</p>
     <div class="row"><button class="btn" id="tsPdf">輸出 PDF</button><button class="btn sec" id="tsJpg">輸出 JPG</button><button class="btn sec" id="tsXlsx">輸出 Excel</button></div>
+  </div>
+</div>
+<div id="sumSheet" class="sheet hidden">
+  <div class="sheet-in">
+    <div class="sheet-hd"><b id="sumTitle">匯出總表</b><button class="x" id="sumClose" aria-label="關閉">✕</button></div>
+    <p class="muted" id="sumInfo" style="margin:4px 0 12px"></p>
+    <p class="tip" style="margin:0 0 12px">依目前的查詢條件輸出全部紀錄和合計。PDF、JPG 會先預覽；Excel 除了總表，還包含原本的分頁（怪手、租工、依人員、依業主…）。</p>
+    <div class="row"><button class="btn" id="sumPdf">輸出 PDF</button><button class="btn sec" id="sumJpg">輸出 JPG</button><button class="btn sec" id="sumXlsx">輸出 Excel</button></div>
   </div>
 </div>
 <div id="tsPreview" class="sheet hidden">
@@ -1237,6 +1248,7 @@ function exportFuel() {
     return out;
   };
   const wb = XLSX.utils.book_new();
+  if (summaryFirst) XLSX.utils.book_append_sheet(wb, summarySheet(rows), '總表');
   const add = (json, name, widths) => {
     const ws = XLSX.utils.json_to_sheet(json);
     ws['!cols'] = widths.map(w => ({ wch: w }));
@@ -1299,9 +1311,8 @@ async function saveBlob(blob, name) {
 
 /** 把工時表排好版轉成圖片；回傳整張畫布與可切頁的位置 */
 async function renderTimesheet(rows) {
-  await loadJs('vendor/html2canvas.min.js');
-  const box = document.createElement('div'); box.id = 'tsBox';
     const who = $('#tsTo').value.trim();
+    const box = { innerHTML: '' };
     box.innerHTML = `<div class="keep"><div class="co">${esc(CO_NAME)}</div><div class="title">工時表</div>
       <div class="info">${who ? `<span><b>對象</b>${esc(who)}</span>` : ''}<span><b>期間</b>${esc(slash($('#tsFrom').value))} ～ ${esc(slash($('#tsEnd').value))}</span></div></div>
       <table><colgroup><col style="width:19%"><col style="width:11%"><col style="width:28%"><col style="width:16%"><col></colgroup>
@@ -1311,6 +1322,15 @@ async function renderTimesheet(rows) {
       <tr class="tot"><td>小計</td><td>${sumHours(rows)}</td><td></td><td></td><td></td></tr>
       <tr class="tot"><td>總計</td><td></td><td></td><td></td><td></td></tr></tbody></table>
       <div class="foot keep">製表日期：${slash(ymd(new Date()))}</div>`;
+  return renderBox(box.innerHTML);
+}
+
+/** 把排好版的 HTML 轉成圖片；wide = 橫式 A4 */
+async function renderBox(html, wide) {
+  await loadJs('vendor/html2canvas.min.js');
+  const box = document.createElement('div'); box.id = 'tsBox';
+  if (wide) box.classList.add('wide');
+  box.innerHTML = html;
   document.body.appendChild(box);
   try {
     const scale = 2;
@@ -1343,16 +1363,21 @@ let tsPending = null; // 預覽中等待儲存的檔案
 async function timesheetPreview(kind) {
   const rows = tsRows();
   if (!rows.length) return toast('這段期間沒有紀錄');
+  return previewDoc(kind, () => renderTimesheet(rows), tsName(), false);
+}
+
+/** 產生 PDF／JPG 並顯示預覽；按「儲存／分享」才存檔 */
+async function previewDoc(kind, render, name, wide) {
   $('#loading').style.display = 'flex';
   try {
-    const { canvas, cuts } = await renderTimesheet(rows);
+    const { canvas, cuts } = await render();
     let blob, imgs;
     if (kind === 'jpg') {
       blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', 0.92));
       imgs = [canvas.toDataURL('image/jpeg', 0.8)];
     } else {
       await loadJs('vendor/jspdf.umd.min.js');
-      const pdf = new jspdf.jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+      const pdf = new jspdf.jsPDF({ orientation: wide ? 'landscape' : 'portrait', unit: 'pt', format: 'a4' });
       const pw = pdf.internal.pageSize.getWidth(), ph = pdf.internal.pageSize.getHeight(), mg = 24;
       const k = (pw - mg * 2) / canvas.width;
       const parts = splitPages(canvas, cuts, Math.floor((ph - mg * 2) / k));
@@ -1363,7 +1388,7 @@ async function timesheetPreview(kind) {
       blob = pdf.output('blob');
       imgs = parts.map(part => part.toDataURL('image/jpeg', 0.8));
     }
-    tsPending = { blob, name: tsName() + '.' + kind };
+    tsPending = { blob, name: name + '.' + kind };
     $('#tsPvTitle').textContent = kind === 'jpg' ? '預覽（JPG）' : `預覽（PDF，共 ${imgs.length} 頁）`;
     $('#tsPvImgs').innerHTML = imgs.map(src => `<img src="${src}" alt="">`).join('');
     $('#tsPreview').classList.remove('hidden');
@@ -1422,6 +1447,147 @@ async function timesheetXlsx() {
   return saveBlob(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), tsName() + '.xlsx');
 }
 
+/* ---------- 匯出總表（PDF／JPG／Excel） ---------- */
+
+let sumMode = null; // 暫時指定 'work' 或 'fuel'
+const isFuelList = () => sumMode ? sumMode === 'fuel' : listMode === 'fuel';
+const withMode = (mode, fn) => { const old = sumMode; sumMode = mode; try { return fn(); } finally { sumMode = old; } };
+const fuelRowsForSummary = () => withMode('fuel', () => sumRows());
+const sumRows = () => isFuelList() ? filtered(data.fuel).sort(byFuel) : filtered().sort(byTime);
+const sumRange = rows => [$('#qFrom').value || rows[0].date, $('#qTo').value || rows[rows.length - 1].date];
+const sumFileName = rows => { const [f, t] = sumRange(rows); return `${isFuelList() ? 'fuel' : 'worktime'}_summary_${f.replace(/-/g, '')}-${t.replace(/-/g, '')}`; };
+
+/** 目前的查詢條件，印在總表上 */
+function sumConds() {
+  return [['qPerson', isFuelList() ? '加油人員' : '人員'], ['qClient', '業主'], ['qSite', '工作地點'], ['qMachine', '機具']]
+    .map(([id, h]) => $('#' + id).value ? `${h}：${$('#' + id).value}` : '').filter(Boolean);
+}
+
+function openSummary() {
+  const rows = sumRows();
+  if (!rows.length) return toast('目前條件下沒有資料可匯出');
+  $('#sumTitle').textContent = isFuelList() ? '匯出油料總表' : '匯出工時總表';
+  $('#sumInfo').textContent = isFuelList()
+    ? `共 ${rows.length} 筆，${sumOf(rows, 'liters')} 公升，${money(sumOf(rows, 'amount'))} 元`
+    : `共 ${rows.length} 筆，${sumHours(rows)} 小時`;
+  $('#sumSheet').classList.remove('hidden');
+}
+
+/** 總表的欄位：[表頭, 取值, 欄寬%] */
+function sumColumns() {
+  if (isFuelList()) return [
+    ['日期', r => slash(r.date), 10], ['機具', r => r.machine, 9], ['業主', r => r.client, 9], ['工作地點', r => r.site, 13],
+    ['加油人員', r => r.person, 9], ['公升', r => r.liters, 7], ['單價', r => r.price || '', 7], ['金額', r => money(r.amount), 9],
+    ['加油廠商', r => r.vendor, 12], ['備註', r => r.note, 0]];
+  return [
+    ['日期', r => slash(r.date), 11], ['人員', r => r.person, 9], ['業主', r => r.client, 10], ['工作地點', r => r.site, 15],
+    ['機具', r => r.machine, 9], ['時間', r => `${r.start}–${r.end}`, 12], ['工時', r => r.hours, 7], ['備註', r => r.note, 0]];
+}
+
+/** 合計列與分組小計 */
+function sumTotals(rows) {
+  const fuel = isFuelList();
+  const key = fuel ? 'machine' : 'person', label = fuel ? '機具' : '人員';
+  const map = new Map();
+  rows.forEach(r => {
+    const k = r[key] || '（無）';
+    const g = map.get(k) || { n: 0, h: 0, l: 0, a: 0 };
+    g.n++; g.h += Number(r.hours) || 0; g.l += Number(r.liters) || 0; g.a += Number(r.amount) || 0;
+    map.set(k, g);
+  });
+  const head = fuel ? [label, '筆數', '總公升', '總金額'] : [label, '筆數', '總工時'];
+  const body = [...map.entries()].map(([k, g]) => fuel ? [k, g.n, round2(g.l), money(round2(g.a))] : [k, g.n, round2(g.h)]);
+  const total = fuel ? ['合計', rows.length, sumOf(rows, 'liters'), money(sumOf(rows, 'amount'))] : ['合計', rows.length, sumHours(rows)];
+  return { label, head, body, total };
+}
+
+function summaryHtml(rows) {
+  const fuel = isFuelList();
+  const [f, t] = sumRange(rows);
+  const conds = sumConds();
+  // 工時總表下面接同期間、同條件的油料紀錄
+  const fuelRows = fuel ? [] : fuelRowsForSummary();
+  return `<div class="keep"><div class="co">${esc(CO_NAME)}</div><div class="title">${fuel ? '油料總表' : '工時總表'}</div>
+    <div class="info"><span><b>期間</b>${esc(slash(f))} ～ ${esc(slash(t))}</span>${conds.map(c => `<span>${esc(c)}</span>`).join('')}</div></div>
+    ${fuel ? '' : `<div class="keep"><h3>工時紀錄（${rows.length} 筆）</h3></div>`}
+    ${summarySection(rows)}
+    ${fuelRows.length ? `<div class="keep"><h3 style="margin-top:30px">油料紀錄（${fuelRows.length} 筆）</h3></div>${withMode('fuel', () => summarySection(fuelRows))}` : ''}
+    <div class="foot keep">製表日期：${slash(ymd(new Date()))}</div>`;
+}
+
+function summarySection(rows) {
+  const cols = sumColumns();
+  const totCells = cols.map(([h]) =>
+    h === '日期' ? '合計' : h === '工時' ? sumHours(rows) : h === '公升' ? sumOf(rows, 'liters') : h === '金額' ? money(sumOf(rows, 'amount')) : '');
+  const g = sumTotals(rows);
+  return `<table><colgroup>${cols.map(c => c[2] ? `<col style="width:${c[2]}%">` : '<col>').join('')}</colgroup>
+    <thead><tr>${cols.map(c => `<th>${c[0]}</th>`).join('')}</tr></thead><tbody>
+    ${rows.map(r => `<tr>${cols.map(c => `<td>${esc(c[1](r))}</td>`).join('')}</tr>`).join('')}
+    <tr>${cols.map(() => '<td></td>').join('')}</tr>
+    <tr class="tot">${totCells.map(v => `<td>${esc(v)}</td>`).join('')}</tr></tbody></table>
+    <div class="keep"><h4 style="margin:14px 0 6px;color:#2f4b8f">依${g.label}統計</h4></div>
+    <table style="width:60%;margin:0 auto"><thead><tr>${g.head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>
+    ${g.body.map(r => `<tr>${r.map(v => `<td>${esc(v)}</td>`).join('')}</tr>`).join('')}
+    <tr class="tot">${g.total.map(v => `<td>${esc(v)}</td>`).join('')}</tr></tbody></table>`;
+}
+
+function summaryPreview(kind) {
+  const rows = sumRows();
+  if (!rows.length) return toast('目前條件下沒有資料可匯出');
+  return previewDoc(kind, () => renderBox(summaryHtml(rows), true), sumFileName(rows), true);
+}
+
+/** Excel：第一頁是排好版的總表，後面接原本的分頁 */
+function summarySheet(rows) {
+  const cols = sumColumns(), fuel = isFuelList();
+  const [f, t] = sumRange(rows);
+  const n = cols.length;
+  const info = [`期間：${slash(f)} ～ ${slash(t)}`, ...sumConds(), `筆數：${rows.length}`].join('　　');
+  const totRow = cols.map(([h]) => h === '日期' ? '合計' : h === '工時' ? sumHours(rows) : h === '公升' ? sumOf(rows, 'liters') : h === '金額' ? sumOf(rows, 'amount') : '');
+  const pad = a => [...a, ...Array(Math.max(0, n - a.length)).fill('')];
+  const g = sumTotals(rows);
+  const aoa = [pad([CO_NAME]), pad([fuel ? '油 料 總 表' : '工 時 總 表']), pad([info]), cols.map(c => c[0]),
+    ...rows.map(r => cols.map(c => { const v = c[0] === '金額' ? r.amount : c[1](r); return v ?? ''; })),
+    pad([]), totRow, pad([]), pad([`依${g.label}統計`]), pad(g.head),
+    ...g.body.map(r => pad(fuel ? [r[0], r[1], r[2], Number(String(r[3]).replace(/,/g, ''))] : r)),
+    pad(fuel ? ['合計', rows.length, sumOf(rows, 'liters'), sumOf(rows, 'amount')] : g.total)];
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  const BLUE = '2F4B8F', line = { style: 'thin', color: { rgb: '9AA3B2' } };
+  const border = { top: line, bottom: line, left: line, right: line };
+  const center = { horizontal: 'center', vertical: 'center', wrapText: true };
+  const font = { name: '微軟正黑體', sz: 11 };
+  const dataEnd = 4 + rows.length, totIdx = dataEnd + 1, gTitle = totIdx + 2, gHead = gTitle + 1, gEnd = aoa.length - 1;
+  const gw = g.head.length;
+  aoa.forEach((row, r) => row.forEach((_, c) => {
+    const ref = XLSX.utils.encode_cell({ r, c });
+    if (!ws[ref]) ws[ref] = { t: 's', v: '' };
+    const headSt = { font: { ...font, bold: true, color: { rgb: 'FFFFFF' } }, fill: { fgColor: { rgb: BLUE } }, alignment: center, border };
+    const totSt = { font: { ...font, bold: true }, fill: { fgColor: { rgb: 'E6EEF9' } }, alignment: center, border };
+    let st = { font, alignment: center };
+    if (r === 0) st = { font: { ...font, sz: 18, bold: true, color: { rgb: BLUE } }, alignment: center };
+    else if (r === 1) st = { font: { ...font, sz: 15, bold: true }, alignment: center, border: { top: { style: 'medium', color: { rgb: BLUE } }, bottom: { style: 'medium', color: { rgb: BLUE } } } };
+    else if (r === 3) st = headSt;
+    else if (r > 3 && r <= totIdx) st = r === totIdx ? totSt : { font, alignment: center, border, ...(r % 2 ? {} : { fill: { fgColor: { rgb: 'F5F7FB' } } }) };
+    else if (r === gTitle) st = { font: { ...font, sz: 13, bold: true, color: { rgb: BLUE } }, alignment: { horizontal: 'left', vertical: 'center' } };
+    else if (r >= gHead && c < gw) st = r === gHead ? headSt : r === gEnd ? totSt : { font, alignment: center, border };
+    ws[ref].s = st;
+  }));
+  ws['!merges'] = [0, 1, 2].map(r => ({ s: { r, c: 0 }, e: { r, c: n - 1 } })).concat([{ s: { r: gTitle, c: 0 }, e: { r: gTitle, c: gw - 1 } }]);
+  ws['!cols'] = cols.map(c => ({ wch: c[0] === '備註' ? 24 : c[0] === '工作地點' || c[0] === '加油廠商' ? 16 : c[0] === '時間' ? 13 : 11 }));
+  ws['!rows'] = aoa.map((_, r) => ({ hpt: r === 0 ? 30 : r === 1 ? 26 : 21 }));
+  ws['!pageSetup'] = { orientation: 'landscape' };
+  return ws;
+}
+
+let summaryFirst = false; // 匯出總表時，Excel 第一頁放總表
+
+async function summaryXlsx() {
+  if (!sumRows().length) return toast('目前條件下沒有資料可匯出');
+  await loadJs('vendor/xlsx-style.min.js');
+  summaryFirst = true;
+  try { exportExcel(); } finally { summaryFirst = false; }
+}
+
 function exportExcel() {
   if (typeof XLSX === 'undefined') return toast('Excel 元件載入失敗，請重新整理頁面');
   if (listMode === 'fuel') return exportFuel();
@@ -1459,6 +1625,8 @@ function exportExcel() {
   };
 
   const wb = XLSX.utils.book_new();
+  if (summaryFirst) XLSX.utils.book_append_sheet(wb, summarySheet(rows), '總表');
+  if (summaryFirst) { const fr = fuelRowsForSummary(); if (fr.length) XLSX.utils.book_append_sheet(wb, withMode('fuel', () => summarySheet(fr)), '油料總表'); }
   const add = (json, name, widths) => {
     const ws = XLSX.utils.json_to_sheet(json);
     ws['!cols'] = widths.map(w => ({ wch: w }));
@@ -1512,7 +1680,12 @@ window.AutoUpdate.refresh = () => run(async () => { data = await api('getAll'); 
 $('#saveBtn').onclick = () => run(saveRecord);
 $('#cancelEditBtn').onclick = () => { endEdit(); $('#fNote').value = ''; setFormTime(STD.start, STD.end); };
 $('#fTimeToggle').onclick = () => $('#fTimeFields').classList.contains('hidden') ? setFormTime($('#fStart').value, $('#fEnd').value, true) : setFormTime(STD.start, STD.end, false);
-$('#exportBtn').onclick = exportExcel;
+$('#exportBtn').onclick = openSummary;
+$('#sumClose').onclick = () => $('#sumSheet').classList.add('hidden');
+$('#sumSheet').addEventListener('click', e => { if (e.target.id === 'sumSheet') $('#sumSheet').classList.add('hidden'); });
+$('#sumPdf').onclick = () => summaryPreview('pdf');
+$('#sumJpg').onclick = () => summaryPreview('jpg');
+$('#sumXlsx').onclick = () => run(summaryXlsx);
 $('#tsBtn').onclick = openTimesheet;
 $('#tsClose').onclick = () => $('#tsSheet').classList.add('hidden');
 $('#tsSheet').addEventListener('click', e => { if (e.target.id === 'tsSheet') $('#tsSheet').classList.add('hidden'); });
