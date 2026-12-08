@@ -68,6 +68,8 @@ tr.off td{color:#999}
 #tsBox tr.tot td{font-weight:700;background:#e6eef9!important;border-top:2px solid #2f4b8f}
 #tsBox tr.tot + tr.tot td{border-top:1px solid #9aa3b2}
 #tsBox .foot{text-align:right;color:#6b7280;font-size:12px;margin-top:10px}
+#tsPvImgs img{display:block;width:100%;background:#fff;margin:0 auto 8px;box-shadow:0 1px 4px rgba(0,0,0,.2)}
+#tsPreview{z-index:45}
 #loading{position:fixed;inset:0;background:rgba(255,255,255,.55);display:none;align-items:center;justify-content:center;z-index:50}
 #loading div{background:#222;color:#fff;padding:10px 18px;border-radius:8px}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:8px;display:none;z-index:60;max-width:90%}
@@ -299,7 +301,14 @@ tr.off td{color:#999}
       <div><label>期間（迄）</label><input type="date" id="tsEnd"></div>
     </div>
     <p class="tip" style="margin:10px 0">欄位：日期、工時、地點、金額（留空）、備註。地點：業主若設為「標案」就寫業主名稱，否則寫工作地點（在「資料管理」設定）。最底下有小計工時，總計留空。</p>
-    <div class="row"><button class="btn" id="tsPdf">輸出 PDF</button><button class="btn sec" id="tsXlsx">輸出 Excel</button></div>
+    <div class="row"><button class="btn" id="tsPdf">輸出 PDF</button><button class="btn sec" id="tsJpg">輸出 JPG</button><button class="btn sec" id="tsXlsx">輸出 Excel</button></div>
+  </div>
+</div>
+<div id="tsPreview" class="sheet hidden">
+  <div class="sheet-in" style="max-width:720px">
+    <div class="sheet-hd"><b id="tsPvTitle">預覽</b><button class="x" id="tsPvClose" aria-label="關閉">✕</button></div>
+    <div id="tsPvImgs" style="max-height:62vh;overflow:auto;background:#e4e7eb;padding:8px;border-radius:8px"></div>
+    <div class="row" style="margin-top:12px"><button class="btn" id="tsPvSave">儲存／分享</button><button class="btn sec" id="tsPvBack">返回</button></div>
   </div>
 </div>
 <div id="loading"><div>處理中…</div></div>
@@ -567,7 +576,7 @@ function fillSelects(cur = {}) {
   $('#fClient').innerHTML = formOpts(data.clients, fc, '（無）');
   $('#fSite').innerHTML = formOpts(sitesFor(fc), cur.site ?? $('#fSite').value, '請選擇地點');
   $('#fMachine').innerHTML = formOpts(data.machines, cur.machine ?? $('#fMachine').value, '請選擇機具');
-  $('#qPerson').innerHTML = filterOpts(data.people, $('#qPerson').value);
+  fillQueryPeople();
   $('#qClient').innerHTML = filterOpts(data.clients, $('#qClient').value);
   fillQuerySites();
   $('#qMachine').innerHTML = filterOpts(data.machines, $('#qMachine').value);
@@ -631,12 +640,24 @@ function renderRecords() {
   $('#recordList').innerHTML = recordTable(rows, true);
 }
 
+/** 查詢的人員選單：只列出選定期間內有紀錄的人（油料模式看加油人員） */
+function fillQueryPeople() {
+  const f = $('#qFrom').value, t = $('#qTo').value, cur = $('#qPerson').value;
+  const src = listMode === 'fuel' ? data.fuel : data.records;
+  const used = new Set(src.filter(r => r.person && (!f || r.date >= f) && (!t || r.date <= t)).map(r => r.person));
+  const names = data.people.map(x => x.name).filter(n => used.has(n));
+  [...used].forEach(n => { if (!names.includes(n)) names.push(n); });
+  if (cur && !names.includes(cur)) names.push(cur); // 已選的人保留，避免條件突然被清掉
+  $('#qPerson').innerHTML = '<option value="">全部</option>' + names.map(n => `<option value="${esc(n)}"${n === cur ? ' selected' : ''}>${esc(n)}</option>`).join('');
+}
+
 function setRange(which) {
   const d = new Date();
   let y = d.getFullYear(), m = d.getMonth();
   if (which === 'last') { m--; if (m < 0) { m = 11; y--; } }
   $('#qFrom').value = ymd(new Date(y, m, 1));
   $('#qTo').value = ymd(new Date(y, m + 1, 0));
+  fillQueryPeople();
   renderRecords();
 }
 
@@ -928,6 +949,7 @@ function setListMode(mode) {
   document.querySelectorAll('#listSwitch button').forEach(b => b.classList.toggle('on', b.dataset.lmode === mode));
   $('#qPerson').previousElementSibling.textContent = mode === 'fuel' ? '加油人員' : '人員';
   $('#tsBtn').classList.toggle('hidden', mode === 'fuel');
+  fillQueryPeople();
   renderRecords();
 }
 
@@ -1275,15 +1297,10 @@ async function saveBlob(blob, name) {
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
 
-async function timesheetPdf() {
-  const rows = tsRows();
-  if (!rows.length) return toast('這段期間沒有紀錄');
-  let box;
-  $('#loading').style.display = 'flex';
-  try {
-    await loadJs('vendor/html2canvas.min.js');
-    await loadJs('vendor/jspdf.umd.min.js');
-    box = document.createElement('div'); box.id = 'tsBox';
+/** 把工時表排好版轉成圖片；回傳整張畫布與可切頁的位置 */
+async function renderTimesheet(rows) {
+  await loadJs('vendor/html2canvas.min.js');
+  const box = document.createElement('div'); box.id = 'tsBox';
     const who = $('#tsTo').value.trim();
     box.innerHTML = `<div class="keep"><div class="co">${esc(CO_NAME)}</div><div class="title">工時表</div>
       <div class="info">${who ? `<span><b>對象</b>${esc(who)}</span>` : ''}<span><b>期間</b>${esc(slash($('#tsFrom').value))} ～ ${esc(slash($('#tsEnd').value))}</span></div></div>
@@ -1294,31 +1311,73 @@ async function timesheetPdf() {
       <tr class="tot"><td>小計</td><td>${sumHours(rows)}</td><td></td><td></td><td></td></tr>
       <tr class="tot"><td>總計</td><td></td><td></td><td></td><td></td></tr></tbody></table>
       <div class="foot keep">製表日期：${slash(ymd(new Date()))}</div>`;
-    document.body.appendChild(box);
+  document.body.appendChild(box);
+  try {
     const scale = 2;
     const canvas = await html2canvas(box, { scale, backgroundColor: '#ffffff', logging: false });
-    const pdf = new jspdf.jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
-    const pw = pdf.internal.pageSize.getWidth(), ph = pdf.internal.pageSize.getHeight(), mg = 24;
-    const k = (pw - mg * 2) / canvas.width, pageH = Math.floor((ph - mg * 2) / k);
     const top = box.getBoundingClientRect().top;
     const cuts = [...box.querySelectorAll('tr, .keep')].map(tr => Math.round((tr.getBoundingClientRect().bottom - top) * scale));
-    let y = 0, first = true;
-    while (y < canvas.height - 1) {
-      let end = Math.min(canvas.height, y + pageH);
-      if (end < canvas.height) { const c = cuts.filter(v => v > y + 40 && v <= end).pop(); if (c) end = c; }
-      const part = document.createElement('canvas'); part.width = canvas.width; part.height = end - y;
-      part.getContext('2d').drawImage(canvas, 0, y, canvas.width, end - y, 0, 0, canvas.width, end - y);
-      if (!first) pdf.addPage();
-      pdf.addImage(part.toDataURL('image/jpeg', 0.92), 'JPEG', mg, mg, canvas.width * k, (end - y) * k);
-      first = false; y = end;
+    return { canvas, cuts };
+  } finally {
+    box.remove();
+  }
+}
+
+/** 依 A4 頁高切成多頁（切在列與列之間） */
+function splitPages(canvas, cuts, pageH) {
+  const parts = [];
+  let y = 0;
+  while (y < canvas.height - 1) {
+    let end = Math.min(canvas.height, y + pageH);
+    if (end < canvas.height) { const c = cuts.filter(v => v > y + 40 && v <= end).pop(); if (c) end = c; }
+    const part = document.createElement('canvas'); part.width = canvas.width; part.height = end - y;
+    part.getContext('2d').drawImage(canvas, 0, y, canvas.width, end - y, 0, 0, canvas.width, end - y);
+    parts.push(part); y = end;
+  }
+  return parts;
+}
+
+let tsPending = null; // 預覽中等待儲存的檔案
+
+/** 先產生檔案並顯示預覽，按「儲存／分享」才存檔 */
+async function timesheetPreview(kind) {
+  const rows = tsRows();
+  if (!rows.length) return toast('這段期間沒有紀錄');
+  $('#loading').style.display = 'flex';
+  try {
+    const { canvas, cuts } = await renderTimesheet(rows);
+    let blob, imgs;
+    if (kind === 'jpg') {
+      blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', 0.92));
+      imgs = [canvas.toDataURL('image/jpeg', 0.8)];
+    } else {
+      await loadJs('vendor/jspdf.umd.min.js');
+      const pdf = new jspdf.jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+      const pw = pdf.internal.pageSize.getWidth(), ph = pdf.internal.pageSize.getHeight(), mg = 24;
+      const k = (pw - mg * 2) / canvas.width;
+      const parts = splitPages(canvas, cuts, Math.floor((ph - mg * 2) / k));
+      parts.forEach((part, i) => {
+        if (i) pdf.addPage();
+        pdf.addImage(part.toDataURL('image/jpeg', 0.92), 'JPEG', mg, mg, canvas.width * k, part.height * k);
+      });
+      blob = pdf.output('blob');
+      imgs = parts.map(part => part.toDataURL('image/jpeg', 0.8));
     }
-    await saveBlob(pdf.output('blob'), tsName() + '.pdf');
+    tsPending = { blob, name: tsName() + '.' + kind };
+    $('#tsPvTitle').textContent = kind === 'jpg' ? '預覽（JPG）' : `預覽（PDF，共 ${imgs.length} 頁）`;
+    $('#tsPvImgs').innerHTML = imgs.map(src => `<img src="${src}" alt="">`).join('');
+    $('#tsPreview').classList.remove('hidden');
   } catch (e) {
     toast('輸出失敗：' + e.message);
   } finally {
-    if (box) box.remove();
     $('#loading').style.display = 'none';
   }
+}
+
+function closePreview() {
+  $('#tsPreview').classList.add('hidden');
+  $('#tsPvImgs').innerHTML = '';
+  tsPending = null;
 }
 
 async function timesheetXlsx() {
@@ -1457,7 +1516,11 @@ $('#exportBtn').onclick = exportExcel;
 $('#tsBtn').onclick = openTimesheet;
 $('#tsClose').onclick = () => $('#tsSheet').classList.add('hidden');
 $('#tsSheet').addEventListener('click', e => { if (e.target.id === 'tsSheet') $('#tsSheet').classList.add('hidden'); });
-$('#tsPdf').onclick = timesheetPdf;
+$('#tsPdf').onclick = () => timesheetPreview('pdf');
+$('#tsJpg').onclick = () => timesheetPreview('jpg');
+$('#tsPvSave').onclick = () => run(async () => { if (tsPending) await saveBlob(tsPending.blob, tsPending.name); });
+$('#tsPvBack').onclick = closePreview;
+$('#tsPvClose').onclick = closePreview;
 $('#tsXlsx').onclick = () => run(timesheetXlsx);
 ['#fStart', '#fEnd'].forEach(s => $(s).addEventListener('change', updateHours));
 $('#fDate').addEventListener('change', renderDayList);
@@ -1470,6 +1533,7 @@ $('#masterCards').addEventListener('change', e => {
   const id = e.target.dataset.parent;
   if (id) run(async () => { try { await setParent(id, e.target.value); toast('已更新所屬業主'); } finally { renderAll(); } });
 });
+['#qFrom', '#qTo'].forEach(s => $(s).addEventListener('change', fillQueryPeople));
 ['#qFrom', '#qTo', '#qPerson', '#qClient', '#qSite', '#qMachine'].forEach(s => $(s).addEventListener('change', renderRecords));
 
 /* ---------- 自動更新 ---------- */
