@@ -51,6 +51,20 @@ th{color:var(--muted);font-weight:600;background:#fafbfc}
 .tag{font-size:12px;padding:2px 7px;border-radius:4px;background:var(--pri-soft);color:var(--pri)}
 .tag.off{background:#eee;color:#888}
 tr.off td{color:#999}
+.sheet{position:fixed;inset:0;background:rgba(0,0,0,.4);display:flex;align-items:flex-end;justify-content:center;z-index:40}
+.sheet-in{background:#fff;width:100%;max-width:520px;border-radius:14px 14px 0 0;padding:16px;max-height:90vh;overflow:auto}
+@media(min-width:600px){.sheet{align-items:center}.sheet-in{border-radius:14px}}
+.sheet-hd{display:flex;align-items:center;margin-bottom:8px}.sheet-hd b{flex:1;font-size:17px}
+.sheet-hd .x{border:0;background:none;font-size:20px;cursor:pointer;color:var(--muted)}
+#tsBox{position:fixed;left:-10000px;top:0;width:794px;background:#fff;color:#000;padding:28px 30px;font-size:14px;font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif}
+#tsBox .co{text-align:center;font-size:22px;font-weight:700;margin-bottom:6px}
+#tsBox .title{text-align:center;font-size:20px;font-weight:700;border-top:2px solid #000;border-bottom:1px solid #000;margin:8px 0 6px;padding:4px 0;letter-spacing:6px}
+#tsBox .two{display:flex;justify-content:space-between;line-height:1.8}
+#tsBox table{width:100%;border-collapse:collapse;margin-top:6px}
+#tsBox th,#tsBox td{border:1px solid #000;padding:6px;text-align:left}
+#tsBox th{text-align:center;background:#f2f2f2}
+#tsBox td.c{text-align:center}#tsBox td.n{text-align:right}
+#tsBox tr.tot td{font-weight:700}
 #loading{position:fixed;inset:0;background:rgba(255,255,255,.55);display:none;align-items:center;justify-content:center;z-index:50}
 #loading div{background:#222;color:#fff;padding:10px 18px;border-radius:8px}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:8px;display:none;z-index:60;max-width:90%}
@@ -113,7 +127,6 @@ tr.off td{color:#999}
 <div id="appView" class="hidden">
   <header>
     <h1><button id="homeBtn" title="回首頁"><img class="brand" alt="">機具人員登記系統</button></h1>
-    <button id="refreshBtn">重新整理</button>
     <button id="logoutBtn">登出</button>
   </header>
   <nav>
@@ -259,6 +272,7 @@ tr.off td{color:#999}
           <button class="btn sec small" data-range="this">本月</button>
           <button class="btn sec small" data-range="last">上月</button>
           <span style="flex:1"></span>
+          <button class="btn sec" id="tsBtn">產生工時表</button>
           <button class="btn" id="exportBtn">匯出 Excel</button>
         </div>
       </div>
@@ -272,6 +286,19 @@ tr.off td{color:#999}
   </main>
 </div>
 
+<div id="tsSheet" class="sheet hidden">
+  <div class="sheet-in">
+    <div class="sheet-hd"><b>產生工時表</b><button class="x" id="tsClose" aria-label="關閉">✕</button></div>
+    <p class="muted" id="tsInfo" style="margin:4px 0 12px"></p>
+    <div class="grid">
+      <div style="grid-column:1/-1"><label>抬頭（對象）</label><input id="tsTo" placeholder="例：沅興"></div>
+      <div><label>期間（起）</label><input type="date" id="tsFrom"></div>
+      <div><label>期間（迄）</label><input type="date" id="tsEnd"></div>
+    </div>
+    <p class="tip" style="margin:10px 0">欄位：日期、工時、地點、金額（留空）、備註。地點：業主若設為「標案」就寫業主名稱，否則寫工作地點（在「資料管理」設定）。最底下有小計工時，總計留空。</p>
+    <div class="row"><button class="btn" id="tsPdf">輸出 PDF</button><button class="btn sec" id="tsXlsx">輸出 Excel</button></div>
+  </div>
+</div>
 <div id="loading"><div>處理中…</div></div>
 <div id="toast"></div>
 
@@ -656,8 +683,8 @@ function siteRow(s) {
 function clientTree() {
   const groups = data.clients.map(c => {
     const kids = data.sites.filter(s => s.note === c.id);
-    return `<div class="parent"><div class="phead${c.active ? '' : ' off'}"><span class="name">${esc(c.name)}</span>${statusTag(c)}
-        <span class="tip">${usedCount('clients', c)} 筆</span><span style="flex:1"></span><span>${itemButtons('clients', c)}</span></div>
+    return `<div class="parent"><div class="phead${c.active ? '' : ' off'}"><span class="name">${esc(c.name)}</span>${statusTag(c)}${isTender(c.name) ? '<span class="tag">標案</span>' : ''}
+        <span class="tip">${usedCount('clients', c)} 筆</span><span style="flex:1"></span><span><button class="btn sec small" data-mact="tender" data-type="clients" data-id="${esc(c.id)}">${isTender(c.name) ? '取消標案' : '設為標案'}</button> ${itemButtons('clients', c)}</span></div>
       <div class="children">${kids.map(siteRow).join('') || '<div class="tip">尚無工作地點</div>'}
         <div class="addline"><input id="new-site-${esc(c.id)}" placeholder="新增 ${esc(c.name)} 的工作地點">
         <button class="btn sec" data-mact="addsite" data-type="sites" data-id="${esc(c.id)}">新增地點</button></div></div></div>`;
@@ -897,6 +924,7 @@ function setListMode(mode) {
   listMode = mode;
   document.querySelectorAll('#listSwitch button').forEach(b => b.classList.toggle('on', b.dataset.lmode === mode));
   $('#qPerson').previousElementSibling.textContent = mode === 'fuel' ? '加油人員' : '人員';
+  $('#tsBtn').classList.toggle('hidden', mode === 'fuel');
   renderRecords();
 }
 
@@ -927,6 +955,12 @@ async function masterAction(act, type, id) {
     if (name.trim() === cur.name && note.trim() === cur.note) return;
     data = await api('updateMaster', { type, item: { ...cur, name: name.trim(), note: note.trim() } });
     toast('已更新');
+  } else if (act === 'tender') {
+    const next = cur.note === TENDER ? '' : TENDER;
+    data = await api('updateMaster', { type, item: { ...cur, note: next } });
+    const saved = data.clients.find(x => x.id === id);
+    if (!saved || (saved.note || '') !== next) throw new Error('後端沒有儲存標案設定');
+    toast(next ? `${cur.name} 已設為標案，工時表地點會寫業主名稱` : `${cur.name} 已取消標案`);
   } else if (act === 'toggle') {
     data = await api('updateMaster', { type, item: { ...cur, active: !cur.active } });
     toast(cur.active ? `已停用：${cur.name}` : `已啟用：${cur.name}`);
@@ -1190,6 +1224,117 @@ function exportFuel() {
   saveWorkbook(wb, `油料紀錄_${from}_${to}`);
 }
 
+/* ---------- 一鍵工時表（PDF／Excel） ---------- */
+
+// 業主的備註欄寫「標案」= 標案；工時表的地點改寫業主名稱
+const TENDER = '標案';
+const isTender = client => !!client && data.clients.some(c => c.name === client && c.note === TENDER);
+const placeOf = r => isTender(r.client) ? r.client : (r.site || r.client);
+const CO_NAME = '正國機械工程有限公司';
+
+function loadJs(src) {
+  return new Promise((ok, fail) => {
+    if (document.querySelector(`script[src="${src}"]`)) return ok();
+    const el = document.createElement('script');
+    el.src = src; el.onload = ok; el.onerror = () => fail(new Error('元件載入失敗，請檢查網路'));
+    document.head.appendChild(el);
+  });
+}
+
+function openTimesheet() {
+  const rows = filtered().sort(byTime);
+  if (!rows.length) return toast('目前條件下沒有工時紀錄');
+  const p = $('#qPerson').value, m = $('#qMachine').value, c = $('#qClient').value, st = $('#qSite').value;
+  $('#tsTo').value = [p, m && m !== NO_MACHINE && m !== '粗工' ? m : '', c, st].filter(Boolean).join('　');
+  $('#tsFrom').value = $('#qFrom').value || rows[0].date;
+  $('#tsEnd').value = $('#qTo').value || rows[rows.length - 1].date;
+  const people = new Set(rows.map(r => r.person)).size;
+  $('#tsInfo').textContent = `依目前的查詢條件：共 ${rows.length} 筆，${sumHours(rows)} 小時` +
+    (people > 1 ? `（包含 ${people} 位人員，若要單人的表，請先在「人員」選一位）` : '');
+  $('#tsSheet').classList.remove('hidden');
+}
+
+function tsRows() {
+  const from = $('#tsFrom').value, to = $('#tsEnd').value;
+  return filtered().filter(r => (!from || r.date >= from) && (!to || r.date <= to)).sort(byTime);
+}
+// 檔名用英數，各家瀏覽器下載都不會變亂碼
+const tsName = () => `timesheet_${$('#tsFrom').value.replace(/-/g, '')}-${$('#tsEnd').value.replace(/-/g, '')}`;
+
+/** 手機上跳出分享選單（可存到檔案或傳 LINE），電腦直接下載 */
+async function saveBlob(blob, name) {
+  const file = new File([blob], name, { type: blob.type });
+  if (matchMedia('(pointer:coarse)').matches && navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: '工時表' }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
+async function timesheetPdf() {
+  const rows = tsRows();
+  if (!rows.length) return toast('這段期間沒有紀錄');
+  let box;
+  $('#loading').style.display = 'flex';
+  try {
+    await loadJs('vendor/html2canvas.min.js');
+    await loadJs('vendor/jspdf.umd.min.js');
+    box = document.createElement('div'); box.id = 'tsBox';
+    box.innerHTML = `<div class="keep"><div class="co">${esc(CO_NAME)}</div><div class="title">工時表</div>
+      <div class="two"><span>${$('#tsTo').value.trim() ? '對象：' + esc($('#tsTo').value.trim()) : ''}</span><span>期間：${esc($('#tsFrom').value)} ～ ${esc($('#tsEnd').value)}</span></div></div>
+      <table><thead><tr><th style="width:15%">日期</th><th style="width:10%">工時</th><th style="width:30%">地點</th><th style="width:15%">金額</th><th>備註</th></tr></thead><tbody>
+      ${rows.map(r => `<tr><td class="c">${esc(r.date)}</td><td class="n">${r.hours}</td><td>${esc(placeOf(r))}</td><td></td><td>${esc(r.note)}</td></tr>`).join('')}
+      <tr class="tot"><td class="c">小計</td><td class="n">${sumHours(rows)}</td><td></td><td></td><td></td></tr>
+      <tr class="tot"><td class="c">總計</td><td></td><td></td><td></td><td></td></tr></tbody></table>`;
+    document.body.appendChild(box);
+    const scale = 2;
+    const canvas = await html2canvas(box, { scale, backgroundColor: '#ffffff', logging: false });
+    const pdf = new jspdf.jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+    const pw = pdf.internal.pageSize.getWidth(), ph = pdf.internal.pageSize.getHeight(), mg = 24;
+    const k = (pw - mg * 2) / canvas.width, pageH = Math.floor((ph - mg * 2) / k);
+    const top = box.getBoundingClientRect().top;
+    const cuts = [...box.querySelectorAll('tr, .keep')].map(tr => Math.round((tr.getBoundingClientRect().bottom - top) * scale));
+    let y = 0, first = true;
+    while (y < canvas.height - 1) {
+      let end = Math.min(canvas.height, y + pageH);
+      if (end < canvas.height) { const c = cuts.filter(v => v > y + 40 && v <= end).pop(); if (c) end = c; }
+      const part = document.createElement('canvas'); part.width = canvas.width; part.height = end - y;
+      part.getContext('2d').drawImage(canvas, 0, y, canvas.width, end - y, 0, 0, canvas.width, end - y);
+      if (!first) pdf.addPage();
+      pdf.addImage(part.toDataURL('image/jpeg', 0.92), 'JPEG', mg, mg, canvas.width * k, (end - y) * k);
+      first = false; y = end;
+    }
+    await saveBlob(pdf.output('blob'), tsName() + '.pdf');
+  } catch (e) {
+    toast('輸出失敗：' + e.message);
+  } finally {
+    if (box) box.remove();
+    $('#loading').style.display = 'none';
+  }
+}
+
+function timesheetXlsx() {
+  if (typeof XLSX === 'undefined') return toast('Excel 元件載入失敗，請重新整理頁面');
+  const rows = tsRows();
+  if (!rows.length) return toast('這段期間沒有紀錄');
+  const to = $('#tsTo').value.trim();
+  const aoa = [
+    [CO_NAME], ['工時表'],
+    [(to ? '對象：' + to : ''), '', '', '期間：' + $('#tsFrom').value + ' ～ ' + $('#tsEnd').value],
+    ['日期', '工時', '地點', '金額', '備註'],
+    ...rows.map(r => [r.date, r.hours, placeOf(r), '', r.note]),
+    ['小計', sumHours(rows), '', '', ''],
+    ['總計', '', '', '', '']
+  ];
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 4 } }, { s: { r: 1, c: 0 }, e: { r: 1, c: 4 } }, { s: { r: 2, c: 0 }, e: { r: 2, c: 2 } }, { s: { r: 2, c: 3 }, e: { r: 2, c: 4 } }];
+  ws['!cols'] = [{ wch: 12 }, { wch: 8 }, { wch: 20 }, { wch: 12 }, { wch: 24 }];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, '工時表');
+  const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+  return saveBlob(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), tsName() + '.xlsx');
+}
+
 function exportExcel() {
   if (typeof XLSX === 'undefined') return toast('Excel 元件載入失敗，請重新整理頁面');
   if (listMode === 'fuel') return exportFuel();
@@ -1275,11 +1420,18 @@ $('#uClient').addEventListener('change', () => onClientChange('#uClient', '#uSit
 $('#uSite').addEventListener('change', () => onSiteChange('#uClient', '#uSite'));
 $('#uVendor').addEventListener('change', onFuelVendorChange);
 ['#uLiters', '#uPrice'].forEach(s => $(s).addEventListener('input', calcFuelAmount));
-$('#refreshBtn').onclick = () => run(async () => { data = await api('getAll'); renderAll(); toast('已更新為最新資料'); });
+// 頁首的更新圖示按鈕由共用的 /autoupdate.js 放上去，點了會呼叫這裡抓最新資料
+window.AutoUpdate = window.AutoUpdate || {};
+window.AutoUpdate.refresh = () => run(async () => { data = await api('getAll'); renderAll(); toast('已更新為最新資料'); });
 $('#saveBtn').onclick = () => run(saveRecord);
 $('#cancelEditBtn').onclick = () => { endEdit(); $('#fNote').value = ''; setFormTime(STD.start, STD.end); };
 $('#fTimeToggle').onclick = () => $('#fTimeFields').classList.contains('hidden') ? setFormTime($('#fStart').value, $('#fEnd').value, true) : setFormTime(STD.start, STD.end, false);
 $('#exportBtn').onclick = exportExcel;
+$('#tsBtn').onclick = openTimesheet;
+$('#tsClose').onclick = () => $('#tsSheet').classList.add('hidden');
+$('#tsSheet').addEventListener('click', e => { if (e.target.id === 'tsSheet') $('#tsSheet').classList.add('hidden'); });
+$('#tsPdf').onclick = timesheetPdf;
+$('#tsXlsx').onclick = () => run(timesheetXlsx);
 ['#fStart', '#fEnd'].forEach(s => $(s).addEventListener('change', updateHours));
 $('#fDate').addEventListener('change', renderDayList);
 $('#fClient').addEventListener('change', () => onClientChange('#fClient', '#fSite'));
