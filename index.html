@@ -1290,6 +1290,7 @@ async function timesheetPdf() {
       <table><colgroup><col style="width:19%"><col style="width:11%"><col style="width:28%"><col style="width:16%"><col></colgroup>
       <thead><tr><th>日期</th><th>工時</th><th>地點</th><th>金額</th><th>備註</th></tr></thead><tbody>
       ${rows.map(r => `<tr><td>${esc(slash(r.date))}</td><td>${r.hours}</td><td>${esc(placeOf(r))}</td><td></td><td>${esc(r.note)}</td></tr>`).join('')}
+      <tr><td></td><td></td><td></td><td></td><td></td></tr>
       <tr class="tot"><td>小計</td><td>${sumHours(rows)}</td><td></td><td></td><td></td></tr>
       <tr class="tot"><td>總計</td><td></td><td></td><td></td><td></td></tr></tbody></table>
       <div class="foot keep">製表日期：${slash(ymd(new Date()))}</div>`;
@@ -1330,6 +1331,7 @@ async function timesheetXlsx() {
     [CO_NAME, '', '', '', ''], ['工 時 表', '', '', '', ''], [info, '', '', '', ''],
     ['日期', '工時', '地點', '金額', '備註'],
     ...rows.map(r => [slash(r.date), r.hours, placeOf(r), '', r.note]),
+    ['', '', '', '', ''], // 資料和小計之間留一排空白
     ['小計', sumHours(rows), '', '', ''],
     ['總計', '', '', '', '']
   ];
