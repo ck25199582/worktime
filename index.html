@@ -106,9 +106,6 @@ tr.sel td{background:var(--pri-soft)}
 .pickbar{position:sticky;bottom:0;display:flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--pri);border-radius:10px;padding:10px 12px;margin-top:10px;box-shadow:0 -2px 10px rgba(0,0,0,.08);z-index:5}
 .pickbar b{flex:1;white-space:nowrap}
 .cal{max-width:420px}
-.cal-modes{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;max-width:420px}
-.cal-modes button{border:1px solid #cfd3d8;border-radius:8px;background:#fff;padding:9px 0;font:inherit;font-size:15px;color:var(--text);cursor:pointer}
-.cal-modes button.on{border-color:var(--pri);background:var(--pri-soft);color:var(--pri);font-weight:700}
 .cal-hd{display:flex;align-items:center;gap:8px;margin-bottom:8px}.cal-hd b{flex:1;text-align:center;font-size:17px}
 .cal-hd .btn{min-width:44px;height:40px;font-size:18px;padding:0}
 .cal-g{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}
@@ -177,19 +174,9 @@ tr.sel td{background:var(--pri-soft)}
     <button data-tab="master">資料管理</button>
   </nav>
   <main>
-    <div id="entrySwitch" class="seg">
-      <button data-mode="batch" class="on">批次登記</button>
-      <button data-mode="single">單獨登記</button>
-    </div>
     <section id="tab-entry" class="hidden">
       <div class="card" id="entryCard">
-        <h2 id="entryTitle">單獨登記</h2>
-        <div id="fDays" style="margin-bottom:12px">
-          <label class="chk"><input type="radio" name="fMode" value="single" checked> 單日</label>
-          <label class="chk"><input type="radio" name="fMode" value="pick"> 多天</label>
-          <label class="chk"><input type="radio" name="fMode" value="range"> 日期區間</label>
-          <label class="chk"><input type="radio" name="fMode" value="month"> 本月</label>
-        </div>
+        <h2>編輯紀錄</h2>
         <div class="grid">
           <div><label>日期</label><input type="date" id="fDate"></div>
           <div><label for="fHours">工時（小時）</label><div class="stepper"><button type="button" data-hstep="-0.5" aria-label="減半小時">−</button><input id="fHours" type="number" inputmode="decimal" min="0.5" max="24" step="0.5" value="8"><button type="button" data-hstep="0.5" aria-label="加半小時">＋</button></div></div>
@@ -203,23 +190,16 @@ tr.sel td{background:var(--pri-soft)}
         </div>
         <div style="margin-top:12px"><label>備註</label><input id="fNote"></div>
         <div class="row" style="margin-top:16px">
-          <button class="btn" id="saveBtn">儲存</button>
-          <button class="btn sec hidden" id="cancelEditBtn">取消編輯</button>
+          <button class="btn" id="saveBtn">更新</button>
+          <button class="btn sec" id="cancelEditBtn">取消編輯</button>
         </div>
-      </div>
-      <div class="card">
-        <h2 id="dayTitle"></h2>
-        <div class="scroll" id="dayList"></div>
       </div>
     </section>
 
     <section id="tab-batch">
       <div class="card">
         <h2>1. 選日期</h2>
-        <div class="cal-modes" id="bModes">
-          <button data-bmode="single">單日</button><button data-bmode="pick">多天</button><button data-bmode="range">日期區間</button><button data-bmode="month">本月</button>
-        </div>
-        <div class="tip" id="bCalTip" style="margin:8px 0"></div>
+        <div class="tip" style="margin:0 0 8px">點日期選取，可以選好幾天，再點一次取消。</div>
         <div id="bCal" class="cal"></div>
         <div class="muted" id="bDaysInfo" style="margin-top:8px;font-size:14px"></div>
       </div>
@@ -258,6 +238,10 @@ tr.sel td{background:var(--pri-soft)}
         <div id="bErrors" class="msgs err"></div>
         <div id="bWarnings" class="msgs warn hidden"></div>
         <button class="btn" id="bSaveBtn">確認儲存</button>
+      </div>
+      <div class="card">
+        <h2 id="dayTitle"></h2>
+        <div class="scroll" id="dayList"></div>
       </div>
     </section>
 
@@ -387,6 +371,7 @@ const store = {
 let API_URL = '', PASSWORD = '';
 let data = { people: [], clients: [], sites: [], machines: [], records: [], fuel: [] };
 let editingId = null;
+let editFrom = 'entry';
 
 /* ---------- 共用 ---------- */
 
@@ -540,27 +525,17 @@ function enterApp() {
 
 /* ---------- 畫面 ---------- */
 
-let entryMode = 'batch'; // 打開時先顯示批次登記
-
 function showTab(name) {
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
   const isEntry = name === 'entry';
-  $('#entrySwitch').classList.toggle('hidden', !isEntry);
-  $('#tab-entry').classList.toggle('hidden', !(isEntry && entryMode === 'single'));
-  $('#tab-batch').classList.toggle('hidden', !(isEntry && entryMode === 'batch'));
+  $('#tab-entry').classList.toggle('hidden', !(isEntry && editingId));
+  $('#tab-batch').classList.toggle('hidden', !(isEntry && !editingId));
   ['fuel', 'list', 'master'].forEach(t => $('#tab-' + t).classList.toggle('hidden', t !== name));
-}
-
-function setEntryMode(mode) {
-  entryMode = mode;
-  document.querySelectorAll('#entrySwitch button').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
-  showTab('entry');
 }
 
 function renderAll() {
   fillSelects();
   fillFuelSelects();
-  renderDayList();
   renderFuelDay();
   renderRecords();
   renderMasters();
@@ -601,27 +576,28 @@ function fillQuerySites() {
   $('#qSite').innerHTML = '<option value="">全部</option>' + names.map(n => `<option value="${esc(n)}"${n === cur ? ' selected' : ''}>${esc(n)}</option>`).join('');
 }
 
-function recordTable(rows, showDate) {
+function recordTable(rows, showDate, pick = showDate) {
   if (!rows.length) return '<div class="muted">沒有紀錄</div>';
-  // 紀錄查詢（有日期欄）和單獨登記的當日清單，欄位順序不同
+  // 紀錄查詢（可勾選）和登記工時下面的已登記清單，欄位順序不同
   const hours = ['<th class="num">工時</th>', r => `<td class="num"><b>${r.hours}</b></td>`];
   const who = ['<th>人員</th>', r => `<td>${esc(r.person)}</td>`];
   const where = ['<th>業主</th><th>工作地點</th>', r => `<td>${esc(r.client)}</td><td>${esc(r.site)}</td>`];
   const machine = ['<th>機具</th>', r => `<td>${esc(r.machine)}</td>`];
-  const cols = showDate ? [who, where, machine, hours] : [hours, where, who, machine];
-  return '<table><thead><tr>' + (showDate ? CK_HEAD + '<th>日期</th>' : '') +
+  const cols = pick ? [who, where, machine, hours] : [hours, where, who, machine];
+  return '<table><thead><tr>' + (pick ? CK_HEAD : '') + (showDate ? '<th>日期</th>' : '') +
     cols.map(c => c[0]).join('') + '<th>備註</th><th></th></tr></thead><tbody>' +
-    rows.map(r => `<tr${showDate && picked.has(r.id) ? ' class="sel"' : ''}>` + (showDate ? `<td><input type="checkbox" class="ck" data-ck="${esc(r.id)}"${picked.has(r.id) ? ' checked' : ''} aria-label="勾選"></td><td>${esc(r.date)}</td>` : '') +
+    rows.map(r => `<tr${pick && picked.has(r.id) ? ' class="sel"' : ''}>` + (pick ? `<td><input type="checkbox" class="ck" data-ck="${esc(r.id)}"${picked.has(r.id) ? ' checked' : ''} aria-label="勾選"></td>` : '') + (showDate ? `<td>${esc(r.date)}</td>` : '') +
       cols.map(c => c[1](r)).join('') + `<td>${esc(r.note)}</td>` +
       `<td><button class="btn sec small" data-edit="${esc(r.id)}">編輯</button> <button class="btn danger small" data-del="${esc(r.id)}">刪除</button></td></tr>`
     ).join('') + '</tbody></table>';
 }
 
+/** 月曆上選到的日子已經登記的紀錄；還沒選日期時列今天的 */
 function renderDayList() {
-  const d = $('#fDate').value;
-  const rows = data.records.filter(r => r.date === d).sort(byTime);
-  $('#dayTitle').textContent = `${d || ''} 已登記 ${rows.length} 筆，共 ${sumHours(rows)} 小時`;
-  $('#dayList').innerHTML = recordTable(rows, false);
+  const days = bPicked.size ? bDates() : [ymd(new Date())];
+  const rows = data.records.filter(r => days.includes(r.date)).sort(byTime);
+  $('#dayTitle').textContent = `${days.length === 1 ? fmtDay(days[0]) : `選到的 ${days.length} 天`} 已登記 ${rows.length} 筆，共 ${sumHours(rows)} 小時`;
+  $('#dayList').innerHTML = recordTable(rows, days.length > 1, false);
 }
 
 let listMode = 'work';
@@ -838,12 +814,13 @@ function readForm() {
 }
 
 async function saveRecord() {
+  if (!editingId) return;
   const r = readForm();
   if (!r.date) return toast('請選擇日期');
   if (!r.person) return toast('請選擇人員');
   if (!r.site) return toast('請選擇工作地點');
   if (!r.machine) return toast('請選擇機具');
-  const old = editingId ? data.records.find(x => x.id === editingId) : null;
+  const old = data.records.find(x => x.id === editingId);
   if (parseHours($('#fHours').value) == null && !(old && old.hours === r.hours)) return toast(HOURS_TIP);
 
   // 同一天同一人或同一台機具已經有紀錄時提醒（編輯時沒改日期、人員、機具就不用再問）
@@ -854,44 +831,28 @@ async function saveRecord() {
     if (!confirm(`同一天已經有這個人或這台機具的紀錄：\n${msg}\n\n仍要儲存嗎？`)) return;
   }
 
-  const wasEditing = !!editingId;
-  data = await api('saveRecord', { record: { ...r, id: editingId || '' } });
-  toast(wasEditing ? '已更新' : '已儲存');
-  endEdit();
-  $('#fHours').value = STD_HOURS;
-  $('#fPerson').value = '';
-  $('#fMachine').value = '';
-  $('#fNote').value = '';
+  data = await api('saveRecord', { record: { ...r, id: editingId } });
+  toast('已更新');
+  leaveEdit();
   renderAll();
 }
 
 function startEdit(id) {
   const r = data.records.find(x => x.id === id);
   if (!r) return;
+  if (!editingId) editFrom = $('#tab-list').classList.contains('hidden') ? 'entry' : 'list'; // 改完回到原本的地方
   editingId = id;
   $('#fDate').value = r.date;
   $('#fHours').value = r.hours;
   $('#fNote').value = r.note;
   fillSelects(r);
-  $('#entryTitle').textContent = '編輯紀錄';
-  $('#fDays').classList.add('hidden'); // 編輯單筆時只改那一天
-  setEntryMode('single');
   $('#entryCard').classList.add('editing');
-  $('#saveBtn').textContent = '更新';
-  $('#cancelEditBtn').classList.remove('hidden');
-  renderDayList();
   showTab('entry');
   window.scrollTo(0, 0);
 }
 
-function endEdit() {
-  editingId = null;
-  $('#entryTitle').textContent = '單獨登記';
-  $('#fDays').classList.remove('hidden');
-  $('#entryCard').classList.remove('editing');
-  $('#saveBtn').textContent = '儲存';
-  $('#cancelEditBtn').classList.add('hidden');
-}
+function endEdit() { editingId = null; }
+function leaveEdit() { endEdit(); showTab(editFrom); }
 
 async function deleteRecord(id) {
   const r = data.records.find(x => x.id === id);
@@ -1092,7 +1053,7 @@ async function masterAction(act, type, id) {
   renderAll();
 }
 
-/* ---------- 批次登記 ---------- */
+/* ---------- 登記工時 ---------- */
 
 const WD = ['日', '一', '二', '三', '四', '五', '六'];
 const MAX_BATCH = 500;
@@ -1161,8 +1122,9 @@ function batchAdd() {
   now.forEach(r => bQueue.push({ ...r, key: 'q' + (++bSeq) }));
   bRows = [];
   bEdits = {};
+  bPicked.clear(); // 日期重新點，避免上一組的日子混進下一組
   renderBatchRows();
-  toast(`已新增 ${now.length} 筆，清單共 ${bQueue.filter(q => !q.skip).length} 筆，可以繼續輸入下一組`);
+  toast(`已新增 ${now.length} 筆，清單共 ${bQueue.filter(q => !q.skip).length} 筆，請點下一組的日期和人員`);
   window.scrollTo(0, 0);
 }
 
@@ -1260,7 +1222,7 @@ function updateBatchSummary(keepList) {
   $('#bDaysInfo').textContent = dates.length ? `共 ${dates.length} 天：${shown}${dates.length > 14 ? ' …' : ''}` : '';
 
   const { records, errors, warnings, skipped, dup } = buildBatch();
-  if (keepList !== true) renderBatchList(records, skipped);
+  if (keepList !== true) { renderBatchList(records, skipped); renderDayList(); }
   const byKey = new Map(records.map(r => [r.key, r]));
   document.querySelectorAll('#bList .bl[data-key]').forEach(el => {
     const r = byKey.get(el.dataset.key);
@@ -1328,14 +1290,12 @@ async function saveBatch() {
   bRows = [];
   bEdits = {};
   bQueue = [];
+  bPicked.clear(); // 存完清掉日期，避免下次登記到同一天
   renderAll();
 }
 
-let bMode = 'single';     // 單日 single／多天 pick／日期區間 range；本月選完就變成多天
-let bStart = '';          // 日期區間點了開始、還沒點結束
 let bPicked = new Set();  // 月曆上選到的日子
 let bCalMonth = '';       // 月曆目前顯示的月份 yyyy-MM
-const CAL_TIP = { single: '點一天就選那天。', pick: '點日期選取，再點一次取消，可以跨月選。', range: '先點開始日，再點結束日。中間的星期日會自動跳過。' };
 
 function renderCal() {
   const [y, m] = bCalMonth.split('-').map(Number), today = ymd(new Date());
@@ -1344,12 +1304,10 @@ function renderCal() {
   // 第 3 項選到的人，已經登記過的日子加一個點
   const who = new Set(bRows.map(r => r.person));
   const reg = new Set(data.records.filter(r => who.has(r.person)).map(r => r.date));
-  document.querySelectorAll('#bModes button').forEach(b => b.classList.toggle('on', b.dataset.bmode === bMode));
-  $('#bCalTip').textContent = bStart ? `開始日 ${fmtDay(bStart)}，再點結束日。` : CAL_TIP[bMode];
   $('#bCal').innerHTML = `<div class="cal-hd"><button class="btn sec" data-calmove="-1" aria-label="上個月">‹</button><b>${y} 年 ${m} 月</b><button class="btn sec" data-calmove="1" aria-label="下個月">›</button></div>
     <div class="cal-g">${WD.map(w => `<span>${w}</span>`).join('')}${'<i></i>'.repeat(lead)}${days.map((d, i) =>
       `<button class="${[bPicked.has(d) && 'on', d === today && 'today', reg.has(d) && 'reg'].filter(Boolean).join(' ')}" data-calday="${d}" aria-pressed="${bPicked.has(d)}">${i + 1}</button>`).join('')}</div>
-    <div class="cal-ft"><span class="tip">${days.some(d => reg.has(d)) ? '<b style="color:#e08a00">●</b> 選到的人已登記過' : ''}</span>${bPicked.size > 1 ? '<button class="btn sec small" data-calclear="1">清除日期</button>' : ''}</div>`;
+    <div class="cal-ft"><span class="tip">${days.some(d => reg.has(d)) ? '<b style="color:#e08a00">●</b> 選到的人已登記過' : ''}</span>${bPicked.size ? '<button class="btn sec small" data-calclear="1">清除日期</button>' : ''}</div>`;
 }
 
 function calMove(n) {
@@ -1358,63 +1316,9 @@ function calMove(n) {
   renderCal();
 }
 
-/** 開始到結束的每一天，跳過星期日（點到的頭尾就算是星期日也算） */
-function fillDays(from, to) {
-  const out = new Set([from, to]), d = new Date(from + 'T00:00:00'), end = new Date(to + 'T00:00:00');
-  for (; d <= end && out.size <= MAX_BATCH; d.setDate(d.getDate() + 1)) if (d.getDay()) out.add(ymd(d));
-  return out;
-}
-
 function calPick(d) {
-  if (bMode === 'single') bPicked = new Set([d]);
-  else if (bMode === 'pick') { if (!bPicked.delete(d)) bPicked.add(d); }
-  else if (!bStart) { bStart = d; bPicked = new Set([d]); }
-  else {
-    bPicked = d < bStart ? fillDays(d, bStart) : fillDays(bStart, d);
-    bStart = '';
-    bMode = 'pick'; // 區間選好後，再點日期就是加減
-    toast(`已選 ${bPicked.size} 天，再點日期可以加減`);
-  }
+  if (!bPicked.delete(d)) bPicked.add(d);
   updateBatchSummary();
-}
-
-/** 換選法：多天、日期區間會沿用已選的日子；單日只留一天 */
-function setCalMode(mode) {
-  const today = ymd(new Date());
-  bStart = '';
-  bMode = mode;
-  if (mode === 'single' && bPicked.size !== 1) bPicked = new Set([today]);
-  if (mode === 'month') {
-    const first = today.slice(0, 8) + '01';
-    bPicked = fillDays(first, today);
-    if (first !== today && !new Date(first + 'T00:00:00').getDay()) bPicked.delete(first);
-    if (first !== today && !new Date().getDay()) bPicked.delete(today);
-    bMode = 'pick';
-    toast(`已選本月 1 號到今天，共 ${bPicked.size} 天（跳過星期日），再點日期可以加減`);
-  }
-  const last = mode === 'single' || mode === 'month' ? bDates().pop() : ''; // 多天、區間停在正在看的月份
-  if (last) bCalMonth = last.slice(0, 7);
-  updateBatchSummary();
-}
-
-/** 單獨登記選了多天、日期區間或本月：帶著已填的內容到批次登記，在那裡整排確認及修改 */
-function entryToBatch(mode) {
-  document.querySelector('input[name=fMode][value=single]').checked = true; // 回到單獨登記時從單日開始
-  const day = $('#fDate').value;
-  if (day) { bPicked = new Set([day]); bCalMonth = day.slice(0, 7); }
-  const site = $('#fSite').value, client = $('#fClient').value, person = $('#fPerson').value;
-  if (site || client) {
-    $('#bClient').innerHTML = formOpts(data.clients, client, '（無）');
-    $('#bSite').innerHTML = formOpts(sitesFor(client), site, '請選擇地點');
-    dropEdits('site');
-  }
-  if (person && !bRows.some(r => r.person === person)) {
-    bRows.push(bNewRow({ person, machine: $('#fMachine').value || lastMachineOf(person), hours: $('#fHours').value, note: $('#fNote').value.trim() }));
-  }
-  setEntryMode('batch');
-  renderBatchRows();
-  setCalMode(mode);
-  window.scrollTo(0, 0);
 }
 
 /** 移除清單裡「那天那個人已經登記過」的筆 */
@@ -1427,14 +1331,9 @@ function skipRegistered() {
 function initBatch() {
   const yest = new Date();
   yest.setDate(yest.getDate() - 1);
-  bPicked = new Set([ymd(new Date())]);
   bCalMonth = ymd(new Date()).slice(0, 7);
   $('#bCopyDate').value = ymd(yest);
 
-  document.querySelectorAll('input[name=fMode]').forEach(x => x.addEventListener('change', () => {
-    const mode = document.querySelector('input[name=fMode]:checked').value;
-    if (mode !== 'single') entryToBatch(mode);
-  }));
 
   const onCell = e => {
     const tr = e.target.closest('.brow[data-i]'), k = e.target.dataset.k;
@@ -1852,7 +1751,6 @@ document.addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!b) return;
   if (b.dataset.tab) return showTab(b.dataset.tab);
-  if (b.dataset.mode) return setEntryMode(b.dataset.mode);
   if (b.dataset.edit) return startEdit(b.dataset.edit);
   if (b.dataset.del) return run(() => deleteRecord(b.dataset.del));
   if (b.dataset.fedit) return startFuelEdit(b.dataset.fedit);
@@ -1873,8 +1771,7 @@ document.addEventListener('click', e => {
   if (b.dataset.lrestore) { dropEdits('skip'); bQueue.forEach(q => delete q.skip); return updateBatchSummary(); }
   if (b.dataset.calday) return calPick(b.dataset.calday);
   if (b.dataset.calmove) return calMove(+b.dataset.calmove);
-  if (b.dataset.calclear) { bPicked.clear(); bStart = ''; return updateBatchSummary(); }
-  if (b.dataset.bmode) return setCalMode(b.dataset.bmode);
+  if (b.dataset.calclear) { bPicked.clear(); return updateBatchSummary(); }
   if (b.dataset.pick) return batchPick(b.dataset.pick);
   if (b.dataset.mpick) return batchRowAction('machine', +b.dataset.i, b.dataset.mpick);
 });
@@ -1896,7 +1793,7 @@ $('#uVendor').addEventListener('change', onFuelVendorChange);
 window.AutoUpdate = window.AutoUpdate || {};
 window.AutoUpdate.refresh = () => run(async () => { data = await api('getAll'); renderAll(); toast('已更新為最新資料'); });
 $('#saveBtn').onclick = () => run(saveRecord);
-$('#cancelEditBtn').onclick = () => { endEdit(); $('#fNote').value = ''; $('#fHours').value = STD_HOURS; };
+$('#cancelEditBtn').onclick = leaveEdit;
 $('#exportBtn').onclick = openSummary;
 $('#recordList').addEventListener('change', e => {
   const t = e.target;
@@ -1925,7 +1822,6 @@ $('#tsPvSave').onclick = () => run(async () => { if (tsPending) await saveBlob(t
 $('#tsPvBack').onclick = closePreview;
 $('#tsPvClose').onclick = closePreview;
 $('#tsXlsx').onclick = () => run(timesheetXlsx);
-$('#fDate').addEventListener('change', renderDayList);
 $('#fClient').addEventListener('change', () => onClientChange('#fClient', '#fSite'));
 $('#fSite').addEventListener('change', () => onSiteChange('#fClient', '#fSite'));
 $('#bClient').addEventListener('change', () => { onClientChange('#bClient', '#bSite'); dropEdits('site'); updateBatchSummary(); });
@@ -1967,7 +1863,7 @@ document.addEventListener('visibilitychange', autoRefresh);
 window.addEventListener('pageshow', autoRefresh);
 window.addEventListener('online', autoRefresh);
 window.addEventListener('autoupdate:data', autoRefresh); // 共用自動更新（/autoupdate.js）每 60 秒通知一次
-// 系統有新版時：批次登記還有沒存的人員列，就先不要自動重新載入
+// 系統有新版時：登記工時還有沒存的人員列，就先不要自動重新載入
 window.AutoUpdate = window.AutoUpdate || {};
 window.AutoUpdate.canReload = () => !bRows.length && !bQueue.length && !picked.size && editingId == null && !fuelEditingId;
 
@@ -1976,7 +1872,6 @@ window.AutoUpdate.canReload = () => !bRows.length && !bQueue.length && !picked.s
 (async function init() {
   // 頁首與登入畫面的公司 LOGO（沿用網站圖示，不另外放圖檔）
   document.querySelectorAll('img.brand').forEach(i => (i.src = document.querySelector('link[rel=apple-touch-icon]').href));
-  $('#fDate').value = ymd(new Date());
   $('#uDate').value = ymd(new Date());
   setRange('this');
   initBatch();
