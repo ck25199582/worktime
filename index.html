@@ -103,6 +103,7 @@ tr.off td{color:#999}
 tr.sel td{background:var(--pri-soft)}
 .pickbar{position:sticky;bottom:0;display:flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--pri);border-radius:10px;padding:10px 12px;margin-top:10px;box-shadow:0 -2px 10px rgba(0,0,0,.08);z-index:5}
 .pickbar b{flex:1;white-space:nowrap}
+.bl-sec{display:flex;align-items:center;gap:8px;margin-top:16px;padding:8px 10px;background:var(--pri-soft);border-radius:8px;font-weight:700}.bl-sec span{flex:1}
 .bl-day{font-weight:700;color:var(--pri);margin:14px 0 2px}
 .bl{display:grid;grid-template-columns:5.5em 1.3fr 1.2fr 80px 1.5fr 40px;grid-template-areas:"who site mach hrs note del";gap:6px 8px;align-items:center;padding:8px 6px;border-bottom:1px solid var(--line)}
 .bl.dup{background:var(--warn)}
@@ -237,6 +238,8 @@ tr.sel td{background:var(--pri-soft)}
           <button class="btn danger small" id="bClear">清空</button>
         </div>
         <div class="brows" id="bRows"></div>
+        <div style="margin-top:14px"><button class="btn sec" id="bAddBtn">＋ 新增，繼續輸入下一組</button>
+          <div class="tip" style="margin-top:6px">日期、工地或人員不同時，按新增先放進下面的清單，再輸入下一組，最後一起儲存。</div></div>
       </div>
 
       <div class="card">
@@ -1088,6 +1091,7 @@ const WD = ['日', '一', '二', '三', '四', '五', '六'];
 const MAX_BATCH = 500;
 let bRows = [];
 let bEdits = {}; // 「確認及修改」裡單筆改過的內容：{ '日期|列編號': { site, machine, hours, note, skip } }
+let bQueue = []; // 按「新增」放進清單、還沒儲存的紀錄（key 是 q 開頭）
 
 const fmtDay = d => `${d.slice(5).replace('-', '/')}(${WD[new Date(d + 'T00:00:00').getDay()]})`;
 let bSeq = 0;
@@ -1144,14 +1148,45 @@ function renderBatchRows() {
   updateBatchSummary();
 }
 
+const isQueued = key => key[0] === 'q';
+
+/** 「確認及修改」裡改一筆的某一欄 */
+function setBatchEdit(key, field, value) {
+  if (!isQueued(key)) { (bEdits[key] = bEdits[key] || {})[field] = value; return; }
+  const q = bQueue.find(x => x.key === key);
+  if (!q) return;
+  q[field] = value;
+  if (field === 'site') q.client = clientOfSite(value);
+}
+
+/** 新增：把上面這一組放進清單，清空人員後繼續輸入下一組 */
+function batchAdd() {
+  if (!bRows.length) return toast('請先在第 3 項點選人員');
+  const { records, errors } = buildBatch();
+  if (errors.length) return toast(errors[0]);
+  const now = records.filter(r => !isQueued(r.key));
+  if (!now.length) return toast('這一組沒有要新增的紀錄');
+  now.forEach(r => bQueue.push({ ...r, key: 'q' + (++bSeq) }));
+  bRows = [];
+  bEdits = {};
+  renderBatchRows();
+  toast(`已新增 ${now.length} 筆，清單共 ${bQueue.filter(q => !q.skip).length} 筆，可以繼續輸入下一組`);
+  window.scrollTo(0, 0);
+}
+
 /** 把各列 × 各日期展開成要存的紀錄，並找出錯誤與同一天的重複登記 */
 function buildBatch() {
   const dates = bDates();
   const errors = [], warnings = [], records = [], dup = new Set();
-  if (!dates.length) errors.push(bMode() === 'single' ? '請選擇日期' : '日期區間內沒有符合的日子，請檢查日期和星期');
-  if (!bRows.length) errors.push('請在第 3 項點選人員');
+  const queued = bQueue.length > 0; // 清單裡已經有新增的，上面可以是空的
+  if (!dates.length && (bRows.length || !queued)) errors.push(bMode() === 'single' ? '請選擇日期' : '日期區間內沒有符合的日子，請檢查日期和星期');
+  if (!bRows.length && !queued) errors.push('請在第 3 項點選人員');
   const site = $('#bSite').value, client = $('#bClient').value;
   let skipped = 0;
+  bQueue.forEach(q => {
+    if (q.skip) { skipped++; return; }
+    records.push({ key: q.key, date: q.date, person: q.person, site: q.site, client: q.client, machine: q.machine, hours: q.hours === '' ? '' : Number(q.hours), note: (q.note || '').trim() });
+  });
   dates.forEach(d => bRows.forEach(r => {
     const key = d + '|' + r.uid, x = bEdits[key] || {};
     if (x.skip) { skipped++; return; }
@@ -1164,7 +1199,7 @@ function buildBatch() {
   if (skipped && !records.length) errors.push('所有紀錄都已移除');
   const miss = new Set();
   records.forEach(r => {
-    if (!r.site) miss.add(site || records.some(x => x.site) ? `${fmtDay(r.date)} ${r.person} 還沒選工作地點` : '請在第 2 項選擇工作地點');
+    if (!r.site) miss.add(site || isQueued(r.key) || records.some(x => x.site && !isQueued(x.key)) ? `${fmtDay(r.date)} ${r.person} 還沒選工作地點` : '請在第 2 項選擇工作地點');
     if (!r.machine) miss.add(`${r.person} 還沒選機具`);
     if (parseHours(r.hours) == null) miss.add(`${r.person} 的${HOURS_TIP}`);
   });
@@ -1196,12 +1231,21 @@ function clientOfSite(name) {
 /** 第 4 項：要登記的紀錄整排列出，每一筆都能單獨改 */
 function renderBatchList(records, skipped) {
   const machines = data.machines, sites = data.sites;
-  let day = '';
+  let day = '', sec = '';
+  const nQ = records.filter(r => isQueued(r.key)).length;
+  const secHead = r => {
+    const s = isQueued(r.key) ? 'q' : 'now';
+    if (!nQ || s === sec) return '';
+    sec = s; day = '';
+    return s === 'q' ? `<div class="bl-sec"><span>已新增（${nQ} 筆）</span><button class="btn danger small" data-lqclear="1">清空</button></div>`
+      : `<div class="bl-sec"><span>上面這一組（${records.length - nQ} 筆）</span></div>`;
+  };
   $('#bList').innerHTML = records.length && records.length <= MAX_BATCH
     ? '<div class="bl bl-hd"><span>人員</span><span>工作地點</span><span>機具</span><span>工時</span><span>備註</span><span></span></div>' + records.map(r => {
+      const top = secHead(r);
       const head = r.date === day ? '' : `<div class="bl-day">${fmtDay(day = r.date)}</div>`;
       const who = esc(r.person);
-      return head + `<div class="bl" data-key="${esc(r.key)}"><span class="who">${who}</span>
+      return top + head + `<div class="bl" data-key="${esc(r.key)}"><span class="who">${who}</span>
         <select data-lk="site" aria-label="${who} 的工作地點">${formOpts(sites, r.site, '選地點')}</select>
         <select data-lk="machine" aria-label="${who} 的機具">${formOpts(machines, r.machine, '選機具')}</select>
         <input data-lk="hours" type="number" inputmode="decimal" min="0.5" max="24" step="0.5" value="${esc(r.hours)}" aria-label="${who} 的工時">
@@ -1230,7 +1274,7 @@ function updateBatchSummary(keepList) {
     el.classList.toggle('dup', dup.has(el.dataset.key));
     el.classList.toggle('bad', !!r && (!r.site || !r.machine || parseHours(r.hours) == null));
   });
-  const okErrors = bRows.length ? errors : [];
+  const okErrors = bRows.length || bQueue.length ? errors : [];
   $('#bSummary').innerHTML = records.length && !errors.length
     ? `將建立 <b>${records.length}</b> 筆紀錄（${new Set(records.map(r => r.date)).size} 天、${new Set(records.map(r => r.person)).size} 人），共 <b>${sumHours(records)}</b> 小時`
     : '尚未完成，請依提示補齊';
@@ -1290,6 +1334,7 @@ async function saveBatch() {
   toast(`已儲存 ${records.length} 筆`);
   bRows = [];
   bEdits = {};
+  bQueue = [];
   renderAll();
 }
 
@@ -1337,7 +1382,7 @@ function entryToBatch(mode) {
 /** 移除清單裡「那天那個人已經登記過」的筆 */
 function skipRegistered() {
   const done = new Set(data.records.map(r => r.date + '|' + r.person));
-  buildBatch().records.filter(r => done.has(r.date + '|' + r.person)).forEach(r => { (bEdits[r.key] = bEdits[r.key] || {}).skip = true; });
+  buildBatch().records.filter(r => done.has(r.date + '|' + r.person)).forEach(r => setBatchEdit(r.key, 'skip', true));
   updateBatchSummary();
 }
 
@@ -1377,7 +1422,7 @@ function initBatch() {
   const onListCell = e => {
     const el = e.target.closest('.bl[data-key]'), k = e.target.dataset.lk;
     if (!el || !k) return;
-    (bEdits[el.dataset.key] = bEdits[el.dataset.key] || {})[k] = e.target.value;
+    setBatchEdit(el.dataset.key, k, e.target.value);
     updateBatchSummary(true);
   };
   $('#bList').addEventListener('input', onListCell);
@@ -1385,6 +1430,7 @@ function initBatch() {
 
   $('#bCopyBtn').onclick = batchCopyDay;
   $('#bClear').onclick = () => { if (bRows.length && confirm('確定清空已選的人員？')) { bRows = []; bEdits = {}; renderBatchRows(); } };
+  $('#bAddBtn').onclick = batchAdd;
   $('#bSaveBtn').onclick = () => run(saveBatch);
 }
 
@@ -1807,9 +1853,10 @@ document.addEventListener('click', e => {
     inp.value = stepHours(inp.value, +b.dataset.hstep);
     return inp.dispatchEvent(new Event('input', { bubbles: true }));
   }
-  if (b.dataset.lskip) { (bEdits[b.dataset.lskip] = bEdits[b.dataset.lskip] || {}).skip = true; return updateBatchSummary(); }
+  if (b.dataset.lskip) { setBatchEdit(b.dataset.lskip, 'skip', true); return updateBatchSummary(); }
+  if (b.dataset.lqclear) { if (confirm('確定清空已新增、還沒儲存的紀錄？')) { bQueue = []; updateBatchSummary(); } return; }
   if (b.dataset.lskipdone) return skipRegistered();
-  if (b.dataset.lrestore) { dropEdits('skip'); return updateBatchSummary(); }
+  if (b.dataset.lrestore) { dropEdits('skip'); bQueue.forEach(q => delete q.skip); return updateBatchSummary(); }
   if (b.dataset.pick) return batchPick(b.dataset.pick);
   if (b.dataset.mpick) return batchRowAction('machine', +b.dataset.i, b.dataset.mpick);
 });
@@ -1904,7 +1951,7 @@ window.addEventListener('online', autoRefresh);
 window.addEventListener('autoupdate:data', autoRefresh); // 共用自動更新（/autoupdate.js）每 60 秒通知一次
 // 系統有新版時：批次登記還有沒存的人員列，就先不要自動重新載入
 window.AutoUpdate = window.AutoUpdate || {};
-window.AutoUpdate.canReload = () => !bRows.length && !picked.size && editingId == null && !fuelEditingId;
+window.AutoUpdate.canReload = () => !bRows.length && !bQueue.length && !picked.size && editingId == null && !fuelEditingId;
 
 /* ---------- 啟動 ---------- */
 
