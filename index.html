@@ -69,6 +69,8 @@ tr.off td{color:#999}
 #tsBox tr.tot + tr.tot td{border-top:1px solid #9aa3b2}
 #tsBox.wide{width:1123px;padding:36px 48px;font-size:14px}
 #tsBox.wide th,#tsBox.wide td{height:30px}
+#tsBox.tight th,#tsBox.tight td{height:21px;padding:1px 6px;line-height:1.25}
+#tsBox.wide.tight td,#tsBox.wide.tight th{font-size:16px;padding:0 4px}
 #tsBox h3{font-size:16px;margin:22px 0 6px;color:#2f4b8f}
 #tsBox .foot{text-align:right;color:#6b7280;font-size:12px;margin-top:10px}
 #tsPvImgs img{display:block;width:100%;background:#fff;margin:0 auto 8px;box-shadow:0 1px 4px rgba(0,0,0,.2)}
@@ -1556,8 +1558,8 @@ async function saveBlob(blob, name) {
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
 
-/** 把工時表排好版轉成圖片；回傳整張畫布與可切頁的位置 */
-async function renderTimesheet(rows) {
+/** 把工時表排好版轉成圖片 */
+async function renderTimesheet(rows, onePage) {
     const who = $('#tsTo').value.trim();
     const box = { innerHTML: '' };
     box.innerHTML = `<div class="keep"><div class="co">${esc(CO_NAME)}</div><div class="title">工時表</div>
@@ -1569,39 +1571,24 @@ async function renderTimesheet(rows) {
       <tr class="tot"><td>小計</td><td>${sumHours(rows)}</td><td></td><td></td><td></td></tr>
       <tr class="tot"><td>總計</td><td></td><td></td><td></td><td></td></tr></tbody></table>
       <div class="foot keep">製表日期：${slash(ymd(new Date()))}</div>`;
-  return renderBox(box.innerHTML);
+  return renderBox(box.innerHTML, false, onePage);
 }
 
-/** 把排好版的 HTML 轉成圖片；wide = 橫式 A4 */
-async function renderBox(html, wide) {
+/** 把排好版的 HTML 轉成圖片；wide = 橫式 A4；onePage = 要縮成一頁，內容超過一頁時先把列距縮緊，字才不會太小 */
+async function renderBox(html, wide, onePage) {
   await loadJs('vendor/html2canvas.min.js');
   const box = document.createElement('div'); box.id = 'tsBox';
   if (wide) box.classList.add('wide');
   box.innerHTML = html;
   document.body.appendChild(box);
   try {
-    const scale = 2;
-    const canvas = await html2canvas(box, { scale, backgroundColor: '#ffffff', logging: false });
-    const top = box.getBoundingClientRect().top;
-    const cuts = [...box.querySelectorAll('tr, .keep')].map(tr => Math.round((tr.getBoundingClientRect().bottom - top) * scale));
-    return { canvas, cuts };
+    if (onePage && box.offsetHeight > box.offsetWidth * (wide ? 0.7 : 1.42)) box.classList.add('tight');
+    // 手機的畫布有大小上限（約 1600 萬像素），很長時降低解析度
+    const scale = Math.min(2, Math.sqrt(16e6 / (box.offsetWidth * box.offsetHeight)));
+    return await html2canvas(box, { scale, backgroundColor: '#ffffff', logging: false });
   } finally {
     box.remove();
   }
-}
-
-/** 依 A4 頁高切成多頁（切在列與列之間） */
-function splitPages(canvas, cuts, pageH) {
-  const parts = [];
-  let y = 0;
-  while (y < canvas.height - 1) {
-    let end = Math.min(canvas.height, y + pageH);
-    if (end < canvas.height) { const c = cuts.filter(v => v > y + 40 && v <= end).pop(); if (c) end = c; }
-    const part = document.createElement('canvas'); part.width = canvas.width; part.height = end - y;
-    part.getContext('2d').drawImage(canvas, 0, y, canvas.width, end - y, 0, 0, canvas.width, end - y);
-    parts.push(part); y = end;
-  }
-  return parts;
 }
 
 let tsPending = null; // 預覽中等待儲存的檔案
@@ -1610,33 +1597,33 @@ let tsPending = null; // 預覽中等待儲存的檔案
 async function timesheetPreview(kind) {
   const rows = tsRows();
   if (!rows.length) return toast('這段期間沒有紀錄');
-  return previewDoc(kind, () => renderTimesheet(rows), tsName(), false);
+  return previewDoc(kind, onePage => renderTimesheet(rows, onePage), tsName(), false);
 }
 
 /** 產生 PDF／JPG 並顯示預覽；按「儲存／分享」才存檔 */
 async function previewDoc(kind, render, name, wide) {
   $('#loading').style.display = 'flex';
   try {
-    const { canvas, cuts } = await render();
+    const canvas = await render(kind === 'pdf');
     let blob, imgs;
     if (kind === 'jpg') {
       blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', 0.92));
       imgs = [canvas.toDataURL('image/jpeg', 0.8)];
     } else {
       await loadJs('vendor/jspdf.umd.min.js');
-      const pdf = new jspdf.jsPDF({ orientation: wide ? 'landscape' : 'portrait', unit: 'pt', format: 'a4' });
-      const pw = pdf.internal.pageSize.getWidth(), ph = pdf.internal.pageSize.getHeight(), mg = 24;
-      const k = (pw - mg * 2) / canvas.width;
-      const parts = splitPages(canvas, cuts, Math.floor((ph - mg * 2) / k));
-      parts.forEach((part, i) => {
-        if (i) pdf.addPage();
-        pdf.addImage(part.toDataURL('image/jpeg', 0.92), 'JPEG', mg, mg, canvas.width * k, part.height * k);
-      });
+      // 整份縮放到一張 A4；原本的方向放得下就用原本的，放不下再選字比較大的方向
+      const mg = 24, fit = (w, h) => Math.min((w - mg * 2) / canvas.width, (h - mg * 2) / canvas.height);
+      const A4 = [595.28, 841.89], kP = fit(A4[0], A4[1]), kL = fit(A4[1], A4[0]);
+      const [w, h] = wide ? [A4[1], A4[0]] : A4, fits = canvas.height * (w - mg * 2) / canvas.width <= h - mg * 2;
+      const land = fits ? !!wide : kL > kP, k = land ? kL : kP;
+      const pdf = new jspdf.jsPDF({ orientation: land ? 'landscape' : 'portrait', unit: 'pt', format: 'a4' });
+      const pw = pdf.internal.pageSize.getWidth();
+      pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', (pw - canvas.width * k) / 2, mg, canvas.width * k, canvas.height * k);
       blob = pdf.output('blob');
-      imgs = parts.map(part => part.toDataURL('image/jpeg', 0.8));
+      imgs = [canvas.toDataURL('image/jpeg', 0.8)];
     }
     tsPending = { blob, name: name + '.' + kind };
-    $('#tsPvTitle').textContent = kind === 'jpg' ? '預覽（JPG）' : `預覽（PDF，共 ${imgs.length} 頁）`;
+    $('#tsPvTitle').textContent = kind === 'jpg' ? '預覽（JPG）' : '預覽（PDF，1 頁）';
     $('#tsPvImgs').innerHTML = imgs.map(src => `<img src="${src}" alt="">`).join('');
     $('#tsPreview').classList.remove('hidden');
   } catch (e) {
@@ -1759,7 +1746,7 @@ function summarySection(rows) {
 function summaryPreview(kind) {
   const rows = sumRows();
   if (!rows.length) return toast('目前條件下沒有資料可匯出');
-  return previewDoc(kind, () => renderBox(summaryHtml(rows), true), sumFileName(rows), true);
+  return previewDoc(kind, onePage => renderBox(summaryHtml(rows), true, onePage), sumFileName(rows), true);
 }
 
 /** Excel：第一頁是排好版的總表，後面接原本的分頁 */
