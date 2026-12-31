@@ -103,6 +103,19 @@ tr.off td{color:#999}
 tr.sel td{background:var(--pri-soft)}
 .pickbar{position:sticky;bottom:0;display:flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--pri);border-radius:10px;padding:10px 12px;margin-top:10px;box-shadow:0 -2px 10px rgba(0,0,0,.08);z-index:5}
 .pickbar b{flex:1;white-space:nowrap}
+.cal{max-width:420px}
+.cal-modes{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;max-width:420px}
+.cal-modes button{border:1px solid #cfd3d8;border-radius:8px;background:#fff;padding:9px 0;font:inherit;font-size:15px;color:var(--text);cursor:pointer}
+.cal-modes button.on{border-color:var(--pri);background:var(--pri-soft);color:var(--pri);font-weight:700}
+.cal-hd{display:flex;align-items:center;gap:8px;margin-bottom:8px}.cal-hd b{flex:1;text-align:center;font-size:17px}
+.cal-hd .btn{min-width:44px;height:40px;font-size:18px;padding:0}
+.cal-g{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}
+.cal-g span{font-size:13px;color:var(--muted);padding:2px 0}
+.cal-g button{height:42px;border:1px solid var(--line);border-radius:8px;background:#fff;font:inherit;color:var(--text);cursor:pointer;padding:0}
+.cal-g button{position:relative}.cal-g button.reg::after{content:'';position:absolute;left:50%;bottom:4px;width:6px;height:6px;margin-left:-3px;border-radius:50%;background:#e08a00}
+.cal-g button.today{border-color:var(--pri);color:var(--pri);font-weight:700}
+.cal-g button.on{background:var(--pri);border-color:var(--pri);color:#fff;font-weight:700}
+.cal-ft{display:flex;align-items:center;margin-top:8px}.cal-ft span{flex:1}
 .bl-sec{display:flex;align-items:center;gap:8px;margin-top:16px;padding:8px 10px;background:var(--pri-soft);border-radius:8px;font-weight:700}.bl-sec span{flex:1}
 .bl-day{font-weight:700;color:var(--pri);margin:14px 0 2px}
 .bl{display:grid;grid-template-columns:5.5em 1.3fr 1.2fr 80px 1.5fr 40px;grid-template-areas:"who site mach hrs note del";gap:6px 8px;align-items:center;padding:8px 6px;border-bottom:1px solid var(--line)}
@@ -171,8 +184,9 @@ tr.sel td{background:var(--pri-soft)}
         <h2 id="entryTitle">單獨登記</h2>
         <div id="fDays" style="margin-bottom:12px">
           <label class="chk"><input type="radio" name="fMode" value="single" checked> 單日</label>
-          <label class="chk"><input type="radio" name="fMode" value="month"> 本月</label>
+          <label class="chk"><input type="radio" name="fMode" value="pick"> 多天</label>
           <label class="chk"><input type="radio" name="fMode" value="range"> 日期區間</label>
+          <label class="chk"><input type="radio" name="fMode" value="month"> 本月</label>
         </div>
         <div class="grid">
           <div><label>日期</label><input type="date" id="fDate"></div>
@@ -200,20 +214,11 @@ tr.sel td{background:var(--pri-soft)}
     <section id="tab-batch">
       <div class="card">
         <h2>1. 選日期</h2>
-        <div style="margin-bottom:12px">
-          <label class="chk"><input type="radio" name="bMode" value="single" checked> 單日</label>
-          <label class="chk"><input type="radio" name="bMode" value="month"> 本月</label>
-          <label class="chk"><input type="radio" name="bMode" value="range"> 日期區間</label>
-          <div class="tip bRange hidden">每天先登記一樣的內容，個別不同的在第 4 項改。</div>
+        <div class="cal-modes" id="bModes">
+          <button data-bmode="single">單日</button><button data-bmode="pick">多天</button><button data-bmode="range">日期區間</button><button data-bmode="month">本月</button>
         </div>
-        <div class="grid">
-          <div><label id="bFromLabel">日期</label><input type="date" id="bFrom"></div>
-          <div class="bRange hidden"><label>結束日期</label><input type="date" id="bTo"></div>
-        </div>
-        <div class="bRange hidden" style="margin-top:12px">
-          <label>只登記這些星期</label>
-          <div id="bWeekdays"></div>
-        </div>
+        <div class="tip" id="bCalTip" style="margin:8px 0"></div>
+        <div id="bCal" class="cal"></div>
         <div class="muted" id="bDaysInfo" style="margin-top:8px;font-size:14px"></div>
       </div>
 
@@ -1102,23 +1107,8 @@ function lastMachineOf(person) {
   return r && data.machines.some(m => m.name === r.machine && m.active) ? r.machine : '';
 }
 
-function bMode() { return document.querySelector('input[name=bMode]:checked').value; }
-
-function bDates() {
-  const from = $('#bFrom').value;
-  if (!from) return [];
-  if (bMode() === 'single') return [from];
-  const to = $('#bTo').value;
-  if (!to || to < from) return [];
-  const wds = [...document.querySelectorAll('#bWeekdays input:checked')].map(x => +x.value);
-  const out = [];
-  const d = new Date(from + 'T00:00:00'), end = new Date(to + 'T00:00:00');
-  while (d <= end && out.length <= 400) {
-    if (wds.includes(d.getDay())) out.push(ymd(d));
-    d.setDate(d.getDate() + 1);
-  }
-  return out;
-}
+/** 月曆上選到的日子，由早到晚 */
+function bDates() { return [...bPicked].sort(); }
 
 function renderBatchRows() {
   // 人員快選
@@ -1179,7 +1169,7 @@ function buildBatch() {
   const dates = bDates();
   const errors = [], warnings = [], records = [], dup = new Set();
   const queued = bQueue.length > 0; // 清單裡已經有新增的，上面可以是空的
-  if (!dates.length && (bRows.length || !queued)) errors.push(bMode() === 'single' ? '請選擇日期' : '日期區間內沒有符合的日子，請檢查日期和星期');
+  if (!dates.length && (bRows.length || !queued)) errors.push('請在第 1 項的月曆上點選日期');
   if (!bRows.length && !queued) errors.push('請在第 3 項點選人員');
   const site = $('#bSite').value, client = $('#bClient').value;
   let skipped = 0;
@@ -1263,6 +1253,7 @@ function dropEdits(field, uid) {
 /** keepList：正在清單裡打字，只更新提示、不重畫清單 */
 function updateBatchSummary(keepList) {
   const dates = bDates();
+  renderCal();
   const shown = dates.slice(0, 14).map(fmtDay).join('、');
   $('#bDaysInfo').textContent = dates.length ? `共 ${dates.length} 天：${shown}${dates.length > 14 ? ' …' : ''}` : '';
 
@@ -1338,32 +1329,77 @@ async function saveBatch() {
   renderAll();
 }
 
-let bLastMode = 'single';
-/** 日期選法換了：顯示或收起結束日期、星期 */
-function onBatchMode() {
-  bLastMode = bMode();
-  const many = bMode() !== 'single';
-  document.querySelectorAll('.bRange').forEach(el => el.classList.toggle('hidden', !many));
-  $('#bFromLabel').textContent = many ? '開始日期' : '日期';
+let bMode = 'single';     // 單日 single／多天 pick／日期區間 range；本月選完就變成多天
+let bStart = '';          // 日期區間點了開始、還沒點結束
+let bPicked = new Set();  // 月曆上選到的日子
+let bCalMonth = '';       // 月曆目前顯示的月份 yyyy-MM
+const CAL_TIP = { single: '點一天就選那天。', pick: '點日期選取，再點一次取消，可以跨月選。', range: '先點開始日，再點結束日。中間的星期日會自動跳過。' };
+
+function renderCal() {
+  const [y, m] = bCalMonth.split('-').map(Number), today = ymd(new Date());
+  const lead = new Date(y, m - 1, 1).getDay(), n = new Date(y, m, 0).getDate();
+  const days = Array.from({ length: n }, (_, i) => `${bCalMonth}-${pad(i + 1)}`);
+  // 第 3 項選到的人，已經登記過的日子加一個點
+  const who = new Set(bRows.map(r => r.person));
+  const reg = new Set(data.records.filter(r => who.has(r.person)).map(r => r.date));
+  document.querySelectorAll('#bModes button').forEach(b => b.classList.toggle('on', b.dataset.bmode === bMode));
+  $('#bCalTip').textContent = bStart ? `開始日 ${fmtDay(bStart)}，再點結束日。` : CAL_TIP[bMode];
+  $('#bCal').innerHTML = `<div class="cal-hd"><button class="btn sec" data-calmove="-1" aria-label="上個月">‹</button><b>${y} 年 ${m} 月</b><button class="btn sec" data-calmove="1" aria-label="下個月">›</button></div>
+    <div class="cal-g">${WD.map(w => `<span>${w}</span>`).join('')}${'<i></i>'.repeat(lead)}${days.map((d, i) =>
+      `<button class="${[bPicked.has(d) && 'on', d === today && 'today', reg.has(d) && 'reg'].filter(Boolean).join(' ')}" data-calday="${d}" aria-pressed="${bPicked.has(d)}">${i + 1}</button>`).join('')}</div>
+    <div class="cal-ft"><span class="tip">${days.some(d => reg.has(d)) ? '<b style="color:#e08a00">●</b> 選到的人已登記過' : ''}</span>${bPicked.size > 1 ? '<button class="btn sec small" data-calclear="1">清除日期</button>' : ''}</div>`;
+}
+
+function calMove(n) {
+  const [y, m] = bCalMonth.split('-').map(Number);
+  bCalMonth = ymd(new Date(y, m - 1 + n, 1)).slice(0, 7);
+  renderCal();
+}
+
+/** 開始到結束的每一天，跳過星期日（點到的頭尾就算是星期日也算） */
+function fillDays(from, to) {
+  const out = new Set([from, to]), d = new Date(from + 'T00:00:00'), end = new Date(to + 'T00:00:00');
+  for (; d <= end && out.size <= MAX_BATCH; d.setDate(d.getDate() + 1)) if (d.getDay()) out.add(ymd(d));
+  return out;
+}
+
+function calPick(d) {
+  if (bMode === 'single') bPicked = new Set([d]);
+  else if (bMode === 'pick') { if (!bPicked.delete(d)) bPicked.add(d); }
+  else if (!bStart) { bStart = d; bPicked = new Set([d]); }
+  else {
+    bPicked = d < bStart ? fillDays(d, bStart) : fillDays(bStart, d);
+    bStart = '';
+    bMode = 'pick'; // 區間選好後，再點日期就是加減
+    toast(`已選 ${bPicked.size} 天，再點日期可以加減`);
+  }
   updateBatchSummary();
 }
 
-/** 本月：1 號到今天，帶入後還可以再改 */
-function setBatchMonth() {
-  const d = new Date();
-  $('#bFrom').value = ymd(new Date(d.getFullYear(), d.getMonth(), 1));
-  $('#bTo').value = ymd(d);
+/** 換選法：多天、日期區間會沿用已選的日子；單日只留一天 */
+function setCalMode(mode) {
+  const today = ymd(new Date());
+  bStart = '';
+  bMode = mode;
+  if (mode === 'single' && bPicked.size !== 1) bPicked = new Set([today]);
+  if (mode === 'month') {
+    const first = today.slice(0, 8) + '01';
+    bPicked = fillDays(first, today);
+    if (first !== today && !new Date(first + 'T00:00:00').getDay()) bPicked.delete(first);
+    if (first !== today && !new Date().getDay()) bPicked.delete(today);
+    bMode = 'pick';
+    toast(`已選本月 1 號到今天，共 ${bPicked.size} 天（跳過星期日），再點日期可以加減`);
+  }
+  const last = mode === 'single' || mode === 'month' ? bDates().pop() : ''; // 多天、區間停在正在看的月份
+  if (last) bCalMonth = last.slice(0, 7);
+  updateBatchSummary();
 }
 
-/** 單獨登記選了本月或日期區間：帶著已填的內容到批次登記，在那裡整排確認及修改 */
+/** 單獨登記選了多天、日期區間或本月：帶著已填的內容到批次登記，在那裡整排確認及修改 */
 function entryToBatch(mode) {
   document.querySelector('input[name=fMode][value=single]').checked = true; // 回到單獨登記時從單日開始
-  document.querySelector(`input[name=bMode][value=${mode}]`).checked = true;
-  if (mode === 'month') setBatchMonth();
-  else if ($('#fDate').value) {
-    $('#bFrom').value = $('#fDate').value;
-    if (!($('#bTo').value >= $('#fDate').value)) $('#bTo').value = $('#fDate').value;
-  }
+  const day = $('#fDate').value;
+  if (day) { bPicked = new Set([day]); bCalMonth = day.slice(0, 7); }
   const site = $('#fSite').value, client = $('#fClient').value, person = $('#fPerson').value;
   if (site || client) {
     $('#bClient').innerHTML = formOpts(data.clients, client, '（無）');
@@ -1375,7 +1411,7 @@ function entryToBatch(mode) {
   }
   setEntryMode('batch');
   renderBatchRows();
-  onBatchMode();
+  setCalMode(mode);
   window.scrollTo(0, 0);
 }
 
@@ -1387,25 +1423,16 @@ function skipRegistered() {
 }
 
 function initBatch() {
-  $('#bWeekdays').innerHTML = [1, 2, 3, 4, 5, 6, 0].map(d =>
-    `<label class="chk"><input type="checkbox" value="${d}"${d === 0 ? '' : ' checked'}> ${WD[d]}</label>`).join('');
-  const today = new Date(), yest = new Date();
+  const yest = new Date();
   yest.setDate(yest.getDate() - 1);
-  $('#bFrom').value = ymd(today);
-  $('#bTo').value = ymd(today);
+  bPicked = new Set([ymd(new Date())]);
+  bCalMonth = ymd(new Date()).slice(0, 7);
   $('#bCopyDate').value = ymd(yest);
 
-  document.querySelectorAll('input[name=bMode]').forEach(x => x.addEventListener('change', () => {
-    if (bMode() === 'month') setBatchMonth();
-    if (bMode() === 'single' && bLastMode === 'month') $('#bFrom').value = ymd(new Date()); // 不要停在 1 號
-    onBatchMode();
-  }));
   document.querySelectorAll('input[name=fMode]').forEach(x => x.addEventListener('change', () => {
     const mode = document.querySelector('input[name=fMode]:checked').value;
     if (mode !== 'single') entryToBatch(mode);
   }));
-  ['#bFrom', '#bTo'].forEach(s => $(s).addEventListener('change', updateBatchSummary));
-  $('#bWeekdays').addEventListener('change', updateBatchSummary);
 
   const onCell = e => {
     const tr = e.target.closest('.brow[data-i]'), k = e.target.dataset.k;
@@ -1857,6 +1884,10 @@ document.addEventListener('click', e => {
   if (b.dataset.lqclear) { if (confirm('確定清空已新增、還沒儲存的紀錄？')) { bQueue = []; updateBatchSummary(); } return; }
   if (b.dataset.lskipdone) return skipRegistered();
   if (b.dataset.lrestore) { dropEdits('skip'); bQueue.forEach(q => delete q.skip); return updateBatchSummary(); }
+  if (b.dataset.calday) return calPick(b.dataset.calday);
+  if (b.dataset.calmove) return calMove(+b.dataset.calmove);
+  if (b.dataset.calclear) { bPicked.clear(); bStart = ''; return updateBatchSummary(); }
+  if (b.dataset.bmode) return setCalMode(b.dataset.bmode);
   if (b.dataset.pick) return batchPick(b.dataset.pick);
   if (b.dataset.mpick) return batchRowAction('machine', +b.dataset.i, b.dataset.mpick);
 });
