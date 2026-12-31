@@ -168,6 +168,11 @@ tr.sel td{background:var(--pri-soft)}
     <section id="tab-entry">
       <div class="card" id="entryCard">
         <h2 id="entryTitle">單獨登記</h2>
+        <div id="fDays" style="margin-bottom:12px">
+          <label class="chk"><input type="radio" name="fMode" value="single" checked> 單日</label>
+          <label class="chk"><input type="radio" name="fMode" value="month"> 本月</label>
+          <label class="chk"><input type="radio" name="fMode" value="range"> 日期區間</label>
+        </div>
         <div class="grid">
           <div><label>日期</label><input type="date" id="fDate"></div>
           <div><label for="fHours">工時（小時）</label><div class="stepper"><button type="button" data-hstep="-0.5" aria-label="減半小時">−</button><input id="fHours" type="number" inputmode="decimal" min="0.5" max="24" step="0.5" value="8"><button type="button" data-hstep="0.5" aria-label="加半小時">＋</button></div></div>
@@ -196,7 +201,9 @@ tr.sel td{background:var(--pri-soft)}
         <h2>1. 選日期</h2>
         <div style="margin-bottom:12px">
           <label class="chk"><input type="radio" name="bMode" value="single" checked> 單日</label>
-          <label class="chk"><input type="radio" name="bMode" value="range"> 日期區間（每天都登記一樣的內容）</label>
+          <label class="chk"><input type="radio" name="bMode" value="month"> 本月</label>
+          <label class="chk"><input type="radio" name="bMode" value="range"> 日期區間</label>
+          <div class="tip bRange hidden">每天先登記一樣的內容，個別不同的在第 4 項改。</div>
         </div>
         <div class="grid">
           <div><label id="bFromLabel">日期</label><input type="date" id="bFrom"></div>
@@ -857,6 +864,7 @@ function startEdit(id) {
   $('#fNote').value = r.note;
   fillSelects(r);
   $('#entryTitle').textContent = '編輯紀錄';
+  $('#fDays').classList.add('hidden'); // 編輯單筆時只改那一天
   setEntryMode('single');
   $('#entryCard').classList.add('editing');
   $('#saveBtn').textContent = '更新';
@@ -869,6 +877,7 @@ function startEdit(id) {
 function endEdit() {
   editingId = null;
   $('#entryTitle').textContent = '單獨登記';
+  $('#fDays').classList.remove('hidden');
   $('#entryCard').classList.remove('editing');
   $('#saveBtn').textContent = '儲存';
   $('#cancelEditBtn').classList.add('hidden');
@@ -1228,8 +1237,10 @@ function updateBatchSummary(keepList) {
   $('#bErrors').innerHTML = okErrors.slice(0, 10).map(e => '・' + esc(e)).join('<br>') + (okErrors.length > 10 ? `<br>…還有 ${okErrors.length - 10} 個` : '');
   const w = $('#bWarnings');
   w.classList.toggle('hidden', !warnings.length);
+  const done = new Set(data.records.map(r => r.date + '|' + r.person));
+  const again = warnings.length ? records.filter(r => done.has(r.date + '|' + r.person)).length : 0;
   w.innerHTML = warnings.length
-    ? `<b>⚠ 有 ${warnings.length} 筆和同一天的紀錄重複（同一人或同一台機具）</b><br>` + warnings.slice(0, 10).map(x => '・' + esc(x)).join('<br>') + (warnings.length > 10 ? `<br>…還有 ${warnings.length - 10} 個` : '')
+    ? (again ? `<button class="btn sec small" data-lskipdone="1" style="float:right;margin-left:8px">移除已登記過的 ${again} 筆</button>` : '') + `<b>⚠ 有 ${warnings.length} 筆和同一天的紀錄重複（同一人或同一台機具）</b><br>` + warnings.slice(0, 10).map(x => '・' + esc(x)).join('<br>') + (warnings.length > 10 ? `<br>…還有 ${warnings.length - 10} 個` : '')
     : '';
   $('#bSaveBtn').textContent = records.length && !errors.length ? `確認儲存 ${records.length} 筆` : '確認儲存';
   $('#bSaveBtn').disabled = !records.length || errors.length > 0;
@@ -1282,6 +1293,54 @@ async function saveBatch() {
   renderAll();
 }
 
+let bLastMode = 'single';
+/** 日期選法換了：顯示或收起結束日期、星期 */
+function onBatchMode() {
+  bLastMode = bMode();
+  const many = bMode() !== 'single';
+  document.querySelectorAll('.bRange').forEach(el => el.classList.toggle('hidden', !many));
+  $('#bFromLabel').textContent = many ? '開始日期' : '日期';
+  updateBatchSummary();
+}
+
+/** 本月：1 號到今天，帶入後還可以再改 */
+function setBatchMonth() {
+  const d = new Date();
+  $('#bFrom').value = ymd(new Date(d.getFullYear(), d.getMonth(), 1));
+  $('#bTo').value = ymd(d);
+}
+
+/** 單獨登記選了本月或日期區間：帶著已填的內容到批次登記，在那裡整排確認及修改 */
+function entryToBatch(mode) {
+  document.querySelector('input[name=fMode][value=single]').checked = true; // 回到單獨登記時從單日開始
+  document.querySelector(`input[name=bMode][value=${mode}]`).checked = true;
+  if (mode === 'month') setBatchMonth();
+  else if ($('#fDate').value) {
+    $('#bFrom').value = $('#fDate').value;
+    if (!($('#bTo').value >= $('#fDate').value)) $('#bTo').value = $('#fDate').value;
+  }
+  const site = $('#fSite').value, client = $('#fClient').value, person = $('#fPerson').value;
+  if (site || client) {
+    $('#bClient').innerHTML = formOpts(data.clients, client, '（無）');
+    $('#bSite').innerHTML = formOpts(sitesFor(client), site, '請選擇地點');
+    dropEdits('site');
+  }
+  if (person && !bRows.some(r => r.person === person)) {
+    bRows.push(bNewRow({ person, machine: $('#fMachine').value || lastMachineOf(person), hours: $('#fHours').value, note: $('#fNote').value.trim() }));
+  }
+  setEntryMode('batch');
+  renderBatchRows();
+  onBatchMode();
+  window.scrollTo(0, 0);
+}
+
+/** 移除清單裡「那天那個人已經登記過」的筆 */
+function skipRegistered() {
+  const done = new Set(data.records.map(r => r.date + '|' + r.person));
+  buildBatch().records.filter(r => done.has(r.date + '|' + r.person)).forEach(r => { (bEdits[r.key] = bEdits[r.key] || {}).skip = true; });
+  updateBatchSummary();
+}
+
 function initBatch() {
   $('#bWeekdays').innerHTML = [1, 2, 3, 4, 5, 6, 0].map(d =>
     `<label class="chk"><input type="checkbox" value="${d}"${d === 0 ? '' : ' checked'}> ${WD[d]}</label>`).join('');
@@ -1292,10 +1351,13 @@ function initBatch() {
   $('#bCopyDate').value = ymd(yest);
 
   document.querySelectorAll('input[name=bMode]').forEach(x => x.addEventListener('change', () => {
-    const range = bMode() === 'range';
-    document.querySelectorAll('.bRange').forEach(el => el.classList.toggle('hidden', !range));
-    $('#bFromLabel').textContent = range ? '開始日期' : '日期';
-    updateBatchSummary();
+    if (bMode() === 'month') setBatchMonth();
+    if (bMode() === 'single' && bLastMode === 'month') $('#bFrom').value = ymd(new Date()); // 不要停在 1 號
+    onBatchMode();
+  }));
+  document.querySelectorAll('input[name=fMode]').forEach(x => x.addEventListener('change', () => {
+    const mode = document.querySelector('input[name=fMode]:checked').value;
+    if (mode !== 'single') entryToBatch(mode);
   }));
   ['#bFrom', '#bTo'].forEach(s => $(s).addEventListener('change', updateBatchSummary));
   $('#bWeekdays').addEventListener('change', updateBatchSummary);
@@ -1746,6 +1808,7 @@ document.addEventListener('click', e => {
     return inp.dispatchEvent(new Event('input', { bubbles: true }));
   }
   if (b.dataset.lskip) { (bEdits[b.dataset.lskip] = bEdits[b.dataset.lskip] || {}).skip = true; return updateBatchSummary(); }
+  if (b.dataset.lskipdone) return skipRegistered();
   if (b.dataset.lrestore) { dropEdits('skip'); return updateBatchSummary(); }
   if (b.dataset.pick) return batchPick(b.dataset.pick);
   if (b.dataset.mpick) return batchRowAction('machine', +b.dataset.i, b.dataset.mpick);
