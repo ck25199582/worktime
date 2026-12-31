@@ -106,9 +106,6 @@ tr.sel td{background:var(--pri-soft)}
 .pickbar{position:sticky;bottom:0;display:flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--pri);border-radius:10px;padding:10px 12px;margin-top:10px;box-shadow:0 -2px 10px rgba(0,0,0,.08);z-index:5}
 .pickbar b{flex:1;white-space:nowrap}
 .cal{max-width:420px}
-.cal-modes{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;max-width:420px}
-.cal-modes button{border:1px solid #cfd3d8;border-radius:8px;background:#fff;padding:9px 0;font:inherit;font-size:15px;color:var(--text);cursor:pointer}
-.cal-modes button.on{border-color:var(--pri);background:var(--pri-soft);color:var(--pri);font-weight:700}
 .cal-hd{display:flex;align-items:center;gap:8px;margin-bottom:8px}.cal-hd b{flex:1;text-align:center;font-size:17px}
 .cal-hd .btn{min-width:44px;height:40px;font-size:18px;padding:0}
 .cal-g{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}
@@ -202,10 +199,7 @@ tr.sel td{background:var(--pri-soft)}
     <section id="tab-batch">
       <div class="card">
         <h2>1. 選日期</h2>
-        <div class="cal-modes" id="bModes">
-          <button data-bmode="single">單日</button><button data-bmode="pick">多天</button><button data-bmode="range">日期區間</button><button data-bmode="month">本月</button>
-        </div>
-        <div class="tip" id="bCalTip" style="margin:8px 0"></div>
+        <div class="tip" style="margin:0 0 8px">點日期選取，可以選好幾天，再點一次取消。</div>
         <div id="bCal" class="cal"></div>
         <div class="muted" id="bDaysInfo" style="margin-top:8px;font-size:14px"></div>
       </div>
@@ -598,10 +592,10 @@ function recordTable(rows, showDate, pick = showDate) {
     ).join('') + '</tbody></table>';
 }
 
-/** 月曆上選到的日子已經登記的紀錄 */
+/** 月曆上選到的日子已經登記的紀錄；還沒選日期時列今天的 */
 function renderDayList() {
-  const days = bDates();
-  const rows = data.records.filter(r => bPicked.has(r.date)).sort(byTime);
+  const days = bPicked.size ? bDates() : [ymd(new Date())];
+  const rows = data.records.filter(r => days.includes(r.date)).sort(byTime);
   $('#dayTitle').textContent = `${days.length === 1 ? fmtDay(days[0]) : `選到的 ${days.length} 天`} 已登記 ${rows.length} 筆，共 ${sumHours(rows)} 小時`;
   $('#dayList').innerHTML = recordTable(rows, days.length > 1, false);
 }
@@ -1128,8 +1122,9 @@ function batchAdd() {
   now.forEach(r => bQueue.push({ ...r, key: 'q' + (++bSeq) }));
   bRows = [];
   bEdits = {};
+  bPicked.clear(); // 日期重新點，避免上一組的日子混進下一組
   renderBatchRows();
-  toast(`已新增 ${now.length} 筆，清單共 ${bQueue.filter(q => !q.skip).length} 筆，可以繼續輸入下一組`);
+  toast(`已新增 ${now.length} 筆，清單共 ${bQueue.filter(q => !q.skip).length} 筆，請點下一組的日期和人員`);
   window.scrollTo(0, 0);
 }
 
@@ -1295,14 +1290,12 @@ async function saveBatch() {
   bRows = [];
   bEdits = {};
   bQueue = [];
+  bPicked.clear(); // 存完清掉日期，避免下次登記到同一天
   renderAll();
 }
 
-let bMode = 'single';     // 單日 single／多天 pick／日期區間 range；本月選完就變成多天
-let bStart = '';          // 日期區間點了開始、還沒點結束
 let bPicked = new Set();  // 月曆上選到的日子
 let bCalMonth = '';       // 月曆目前顯示的月份 yyyy-MM
-const CAL_TIP = { single: '點一天就選那天。', pick: '點日期選取，再點一次取消，可以跨月選。', range: '先點開始日，再點結束日。中間的星期日會自動跳過。' };
 
 function renderCal() {
   const [y, m] = bCalMonth.split('-').map(Number), today = ymd(new Date());
@@ -1311,12 +1304,10 @@ function renderCal() {
   // 第 3 項選到的人，已經登記過的日子加一個點
   const who = new Set(bRows.map(r => r.person));
   const reg = new Set(data.records.filter(r => who.has(r.person)).map(r => r.date));
-  document.querySelectorAll('#bModes button').forEach(b => b.classList.toggle('on', b.dataset.bmode === bMode));
-  $('#bCalTip').textContent = bStart ? `開始日 ${fmtDay(bStart)}，再點結束日。` : CAL_TIP[bMode];
   $('#bCal').innerHTML = `<div class="cal-hd"><button class="btn sec" data-calmove="-1" aria-label="上個月">‹</button><b>${y} 年 ${m} 月</b><button class="btn sec" data-calmove="1" aria-label="下個月">›</button></div>
     <div class="cal-g">${WD.map(w => `<span>${w}</span>`).join('')}${'<i></i>'.repeat(lead)}${days.map((d, i) =>
       `<button class="${[bPicked.has(d) && 'on', d === today && 'today', reg.has(d) && 'reg'].filter(Boolean).join(' ')}" data-calday="${d}" aria-pressed="${bPicked.has(d)}">${i + 1}</button>`).join('')}</div>
-    <div class="cal-ft"><span class="tip">${days.some(d => reg.has(d)) ? '<b style="color:#e08a00">●</b> 選到的人已登記過' : ''}</span>${bPicked.size > 1 ? '<button class="btn sec small" data-calclear="1">清除日期</button>' : ''}</div>`;
+    <div class="cal-ft"><span class="tip">${days.some(d => reg.has(d)) ? '<b style="color:#e08a00">●</b> 選到的人已登記過' : ''}</span>${bPicked.size ? '<button class="btn sec small" data-calclear="1">清除日期</button>' : ''}</div>`;
 }
 
 function calMove(n) {
@@ -1325,42 +1316,8 @@ function calMove(n) {
   renderCal();
 }
 
-/** 開始到結束的每一天，跳過星期日（點到的頭尾就算是星期日也算） */
-function fillDays(from, to) {
-  const out = new Set([from, to]), d = new Date(from + 'T00:00:00'), end = new Date(to + 'T00:00:00');
-  for (; d <= end && out.size <= MAX_BATCH; d.setDate(d.getDate() + 1)) if (d.getDay()) out.add(ymd(d));
-  return out;
-}
-
 function calPick(d) {
-  if (bMode === 'single') bPicked = new Set([d]);
-  else if (bMode === 'pick') { if (!bPicked.delete(d)) bPicked.add(d); }
-  else if (!bStart) { bStart = d; bPicked = new Set([d]); }
-  else {
-    bPicked = d < bStart ? fillDays(d, bStart) : fillDays(bStart, d);
-    bStart = '';
-    bMode = 'pick'; // 區間選好後，再點日期就是加減
-    toast(`已選 ${bPicked.size} 天，再點日期可以加減`);
-  }
-  updateBatchSummary();
-}
-
-/** 換選法：多天、日期區間會沿用已選的日子；單日只留一天 */
-function setCalMode(mode) {
-  const today = ymd(new Date());
-  bStart = '';
-  bMode = mode;
-  if (mode === 'single' && bPicked.size !== 1) bPicked = new Set([today]);
-  if (mode === 'month') {
-    const first = today.slice(0, 8) + '01';
-    bPicked = fillDays(first, today);
-    if (first !== today && !new Date(first + 'T00:00:00').getDay()) bPicked.delete(first);
-    if (first !== today && !new Date().getDay()) bPicked.delete(today);
-    bMode = 'pick';
-    toast(`已選本月 1 號到今天，共 ${bPicked.size} 天（跳過星期日），再點日期可以加減`);
-  }
-  const last = mode === 'single' || mode === 'month' ? bDates().pop() : ''; // 多天、區間停在正在看的月份
-  if (last) bCalMonth = last.slice(0, 7);
+  if (!bPicked.delete(d)) bPicked.add(d);
   updateBatchSummary();
 }
 
@@ -1374,7 +1331,6 @@ function skipRegistered() {
 function initBatch() {
   const yest = new Date();
   yest.setDate(yest.getDate() - 1);
-  bPicked = new Set([ymd(new Date())]);
   bCalMonth = ymd(new Date()).slice(0, 7);
   $('#bCopyDate').value = ymd(yest);
 
@@ -1815,8 +1771,7 @@ document.addEventListener('click', e => {
   if (b.dataset.lrestore) { dropEdits('skip'); bQueue.forEach(q => delete q.skip); return updateBatchSummary(); }
   if (b.dataset.calday) return calPick(b.dataset.calday);
   if (b.dataset.calmove) return calMove(+b.dataset.calmove);
-  if (b.dataset.calclear) { bPicked.clear(); bStart = ''; return updateBatchSummary(); }
-  if (b.dataset.bmode) return setCalMode(b.dataset.bmode);
+  if (b.dataset.calclear) { bPicked.clear(); return updateBatchSummary(); }
   if (b.dataset.pick) return batchPick(b.dataset.pick);
   if (b.dataset.mpick) return batchRowAction('machine', +b.dataset.i, b.dataset.mpick);
 });
