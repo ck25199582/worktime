@@ -162,10 +162,10 @@ tr.sel td{background:var(--pri-soft)}
   </nav>
   <main>
     <div id="entrySwitch" class="seg">
-      <button data-mode="single" class="on">單獨登記</button>
-      <button data-mode="batch">批次登記</button>
+      <button data-mode="batch" class="on">批次登記</button>
+      <button data-mode="single">單獨登記</button>
     </div>
-    <section id="tab-entry">
+    <section id="tab-entry" class="hidden">
       <div class="card" id="entryCard">
         <h2 id="entryTitle">單獨登記</h2>
         <div id="fDays" style="margin-bottom:12px">
@@ -196,7 +196,7 @@ tr.sel td{background:var(--pri-soft)}
       </div>
     </section>
 
-    <section id="tab-batch" class="hidden">
+    <section id="tab-batch">
       <div class="card">
         <h2>1. 選日期</h2>
         <div style="margin-bottom:12px">
@@ -530,7 +530,7 @@ function enterApp() {
 
 /* ---------- 畫面 ---------- */
 
-let entryMode = 'single';
+let entryMode = 'batch'; // 打開時先顯示批次登記
 
 function showTab(name) {
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
