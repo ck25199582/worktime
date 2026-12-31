@@ -102,7 +102,7 @@ tr.off td{color:#999}
 .ck{width:20px;height:20px;margin:0;vertical-align:middle;cursor:pointer}
 tr.sel td{background:var(--pri-soft)}
 .pickbar{position:sticky;bottom:0;display:flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--pri);border-radius:10px;padding:10px 12px;margin-top:10px;box-shadow:0 -2px 10px rgba(0,0,0,.08);z-index:5}
-.pickbar b{flex:1}
+.pickbar b{flex:1;white-space:nowrap}
 .bl-day{font-weight:700;color:var(--pri);margin:14px 0 2px}
 .bl{display:grid;grid-template-columns:5.5em 1.3fr 1.2fr 80px 1.5fr 40px;grid-template-areas:"who site mach hrs note del";gap:6px 8px;align-items:center;padding:8px 6px;border-bottom:1px solid var(--line)}
 .bl.dup{background:var(--warn)}
@@ -298,7 +298,7 @@ tr.sel td{background:var(--pri-soft)}
       <div class="card">
         <div id="listSummary" style="margin-bottom:8px"></div>
         <div class="scroll" id="recordList"></div>
-        <div id="pickBar" class="pickbar hidden"><b id="pickInfo"></b><button class="btn sec small" id="pickClear">取消勾選</button><button class="btn small" id="pickEdit">修改勾選的紀錄</button></div>
+        <div id="pickBar" class="pickbar hidden"><b id="pickInfo"></b><button class="btn sec small" id="pickClear">取消勾選</button><button class="btn danger small" id="pickDel">刪除</button><button class="btn small" id="pickEdit">修改</button></div>
       </div>
     </section>
 
@@ -664,6 +664,23 @@ function openPickEdit() {
   $('#pickSheet').classList.remove('hidden');
 }
 const closePickEdit = () => $('#pickSheet').classList.add('hidden');
+
+/** 刪除勾選的紀錄：先列出筆數、合計和日期範圍讓人確認 */
+async function deletePicked() {
+  const fuel = listMode === 'fuel';
+  const rows = (fuel ? data.fuel : data.records).filter(r => picked.has(r.id));
+  if (!rows.length) return;
+  const days = rows.map(r => r.date).sort(), from = slash(days[0]), to = slash(days[days.length - 1]);
+  const total = fuel ? `${sumOf(rows, 'liters')} 公升、${money(sumOf(rows, 'amount'))} 元` : `${sumHours(rows)} 小時`;
+  const who = [...new Set(rows.map(r => fuel ? r.machine : r.person))];
+  if (!confirm(`確定刪除勾選的 ${rows.length} 筆${fuel ? '油料' : '工時'}紀錄？刪除後無法復原。\n\n日期：${from === to ? from : from + ' ～ ' + to}\n${fuel ? '機具' : '人員'}：${who.slice(0, 8).join('、')}${who.length > 8 ? ` 等 ${who.length} 個` : ''}\n合計：${total}`)) return;
+  data = await api(fuel ? 'deleteFuels' : 'deleteRecords', { ids: rows.map(r => r.id) });
+  if (rows.some(r => r.id === editingId)) endEdit();
+  if (rows.some(r => r.id === fuelEditingId)) endFuelEdit();
+  picked.clear();
+  toast(`已刪除 ${rows.length} 筆`);
+  renderAll();
+}
 
 /** 換工地自動帶業主；換業主只列他的工地 */
 function onPickField(e) {
@@ -1761,6 +1778,7 @@ $('#recordList').addEventListener('change', e => {
 });
 $('#pickClear').onclick = () => { picked.clear(); updatePickBar(); };
 $('#pickEdit').onclick = openPickEdit;
+$('#pickDel').onclick = () => run(deletePicked);
 $('#pickClose').onclick = $('#pickCancel').onclick = closePickEdit;
 $('#pickSheet').addEventListener('click', e => { if (e.target.id === 'pickSheet') closePickEdit(); });
 $('#pickFields').addEventListener('change', onPickField);
